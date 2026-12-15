@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 
@@ -73,3 +74,31 @@ def test_splitting_a_polygon_changes_no_answers():
     rng = np.random.default_rng(0)
     points = shapely.points(rng.uniform(-100, 500, 500), rng.uniform(-100, 200, 500))
     assert (Index([blob]).near(points, 20) == shapely.dwithin(points, blob, 20)).all()
+
+
+DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data")
+FIGURES = os.path.join(DATA, "..", "src", "Foray.Web", "client", "src", "figures.ts")
+
+
+def load(name):
+    return json.load(open(os.path.join(DATA, name), encoding="utf8"))
+
+
+def test_every_state_belongs_to_one_guide_region():
+    states = [s for r in load("guide.json")["regions"] for s in r["states"]]
+    assert len(states) == len(set(states)) == 51
+    assert set(states) == {f["properties"]["code"] for f in load("us.json")["states"]["features"]}
+
+
+def test_every_guide_entry_can_be_drawn_and_warns_about_lookalikes():
+    drawn = open(FIGURES, encoding="utf8").read()
+    for s in load("guide.json")["species"]:
+        assert f"  {s['figure']}: '" in drawn or f"  '{s['figure']}': '" in drawn, s["name"]
+        assert s["confused"] and s["habitat"] and s["look"], s["name"]
+        assert s["use"] in ("eaten", "caution", "inedible", "poisonous", "deadly"), s["name"]
+        assert s["regions"] and all(r["months"] and set(r["months"]) <= set(range(1, 13)) for r in s["regions"].values()), s["name"]
+
+
+def test_private_parking_is_left_out():
+    for lot in load("places.json")["parking"]:
+        assert "private" not in (lot["details"] or {}).get("access", "").lower()

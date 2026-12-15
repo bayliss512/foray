@@ -1,0 +1,118 @@
+import type { Geography, Guide, Region, Species } from './api';
+import { el } from './dom';
+import { figure } from './figures';
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const USE: Record<Species['use'], string> = { eaten: 'Often eaten', caution: 'Eaten with care', inedible: 'Not eaten', poisonous: 'Poisonous', deadly: 'Can be deadly' };
+const COLOR: Record<string, string> = {
+  northeast: '#4f86c6', southeast: '#d98032', midwest: '#5fa55a', plains: '#d9b53a', texoma: '#8f9a3a', rockies: '#9a6fb8', southwest: '#cf5f4b', northwest: '#2f9c95', california: '#c9699a', alaska: '#7a8fa6', hawaii: '#b8862f',
+};
+/** Where each region's name sits on the zoomed-out map. */
+const LABEL_AT: Record<string, [number, number]> = {
+  northeast: [-74.6, 43.1], southeast: [-84.6, 33.6], midwest: [-89.4, 41.9], plains: [-99.5, 41.6], texoma: [-98.6, 31.6], rockies: [-111.8, 42.4], southwest: [-110.6, 34.4], northwest: [-120.6, 45.4], california: [-119.6, 36.6], alaska: [-152.5, 64.4], hawaii: [-157.2, 21.6],
+};
+
+const sought = (s: Species) => s.use === 'eaten' || s.use === 'caution';
+const inSeason = (s: Species, region: string, month: number) => !!s.regions[region]?.months.includes(month);
+
+/** State outlines and region names for the map, colored and captioned from the guide. */
+export function regionLayers(geo: Geography, guide: Guide, month: number) {
+  const of = new Map(guide.regions.flatMap((r) => r.states.map((s) => [s, r.id])));
+  const states = { ...geo.states, features: geo.states.features.map((f) => ({ ...f, properties: { ...f.properties, region: of.get(f.properties.code) ?? '', color: COLOR[of.get(f.properties.code) ?? ''] ?? '#999999' } })) };
+  const at = (lon: number, lat: number, properties: object): GeoJSON.Feature => ({ type: 'Feature', properties, geometry: { type: 'Point', coordinates: [lon, lat] } });
+  const regions = guide.regions.map((r) => {
+    const count = guide.species.filter((s) => s.group === 'mushrooms' && inSeason(s, r.id, month)).length;
+    return at(...LABEL_AT[r.id], { name: r.name.replace('ʻ', ''), note: `${count || 'No'} ${count === 1 ? 'mushroom' : 'mushrooms'} in season` });
+  });
+  return {
+    states: states as GeoJSON.FeatureCollection, regions: { type: 'FeatureCollection', features: regions } as GeoJSON.FeatureCollection,
+    towns: { type: 'FeatureCollection', features: geo.towns.map(([name, lon, lat, zoom]) => at(lon, lat, { name, zoom })) } as GeoJSON.FeatureCollection,
+  };
+}
+
+/** Which region a point is in, from the state outlines. */
+export function regionOf(states: GeoJSON.FeatureCollection, lon: number, lat: number): string | null {
+  const within = (ring: number[][]) => ring.reduce((inside, [x, y], i) => {
+    const [px, py] = ring[(i || ring.length) - 1];
+    return (y > lat) !== (py > lat) && lon < ((px - x) * (lat - y)) / (py - y) + x ? !inside : inside;
+  }, false);
+  for (const f of states.features) {
+    const g = f.geometry, shapes = g.type === 'MultiPolygon' ? g.coordinates : g.type === 'Polygon' ? [g.coordinates] : [];
+    if (shapes.some((rings) => rings.reduce((inside, ring) => (within(ring) ? !inside : inside), false))) return f.properties?.region || null;
+  }
+  return null;
+}
+
+/** The regional guide. A row says what and when; opening it says where, how to recognize it and what it's mistaken for. */
+export class GuidePanel {
+  private region: string;
+  private group: Species['group'] = 'mushrooms';
+  private now = false;
+  private open = '';
+  readonly month = new Date().getMonth() + 1;
+
+  constructor(private into: HTMLElement, private guide: Guide, private options: { region: string; see(region: Region): void }) {
+    this.region = options.region;
+    this.draw();
+  }
+
+  show(region: string | null, group?: Species['group']) {
+    if (region) this.region = region;
+    if (group) this.group = group;
+    this.draw();
+  }
+
+  private draw() {
+    const { region, group, month } = this, name = this.guide.regions.find((r) => r.id === region)!;
+    const here = this.guide.species.filter((s) => s.group === group && s.regions[region]);
+    const listed = here.filter((s) => !this.now || inSeason(s, region, month))
+      .sort((a, b) => Number(inSeason(b, region, month)) - Number(inSeason(a, region, month)) || Number(sought(b)) - Number(sought(a)) || b.regions[region].seen - a.regions[region].seen);
+    const choose = el('select', { id: 'region', change: () => this.show(choose.value) }, ...this.guide.regions.map((r) => el('option', { value: r.id, ...(r.id === region && { selected: '' }) }, r.name)));
+    const tab = (g: Species['group'], text: string) => el('button', { type: 'button', 'aria-pressed': String(g === group), click: () => { this.show(null, g); this.into.querySelector<HTMLElement>(`[data-tab=${g}]`)?.focus(); }, 'data-tab': g }, text);
+    const only = el('input', { type: 'checkbox', change: () => { this.now = only.checked; this.draw(); this.into.querySelector<HTMLElement>('#in-season')?.focus(); }, id: 'in-season', ...(this.now && { checked: '' }) });
+    this.into.replaceChildren(
+      el('div', { class: 'guide-head' },
+        el('div', { class: 'region-row' }, el('label', { for: 'region' }, 'Region'), choose, el('button', { type: 'button', class: 'small-button', click: () => this.options.see(name) }, 'Show on map')),
+        el('p', { class: 'hint' }, name.states.join(', ')),
+        el('div', { class: 'tabs', role: 'group', 'aria-label': 'Kind' }, tab('mushrooms', 'Mushrooms'), tab('berries', 'Berries')),
+        el('label', { class: 'check' }, only, `Only what's in season in ${MONTHS[month - 1]}`)),
+      el('p', { class: 'warning' }, el('strong', {}, 'This guide is not enough to identify anything. '), "It tells you what to learn. Confirm every find with a regional field guide or an expert, and never eat anything you can't identify with certainty."),
+      listed.length ? el('ol', { class: 'species' }, ...listed.map((s) => this.row(s)))
+        : el('p', { class: 'empty' }, `Nothing in this guide is usually found here in ${MONTHS[month - 1]}. Clear the box above to see the whole year.`),
+      el('p', { class: 'hint' }, `${here.length} common ${group} here. Those in season and worth looking for come first, then the most often seen. Seasons are the months with the most iNaturalist sightings, so people's habits shape them too.`));
+  }
+
+  private row(s: Species) {
+    const { seen, months } = s.regions[this.region], current = months.includes(this.month);
+    const strip = el('span', { class: 'year', role: 'img', 'aria-label': `In season: ${spans(months)}` },
+      ...MONTHS.map((m, i) => el('i', { class: `${months.includes(i + 1) ? 'on' : ''}${i + 1 === this.month ? ' now' : ''}`, title: m }, m[0])));
+    const details = el('details', { ...(this.open === s.id && { open: '' }), toggle: () => {
+      if (!details.open) { if (this.open === s.id) this.open = ''; return; }
+      this.open = s.id;
+      for (const other of this.into.querySelectorAll('details[open]')) if (other !== details) (other as HTMLDetailsElement).open = false;
+    } },
+      el('summary', {},
+        figure(s.figure, s.use),
+        el('span', { class: 'what' }, el('strong', {}, s.name), el('em', {}, s.latin), strip),
+        el('span', { class: `use ${s.use}` }, USE[s.use])),
+      el('dl', {},
+        el('dt', {}, 'When'), el('dd', {}, `${spans(months)}${current ? ', so now' : ''}`),
+        el('dt', {}, 'Where'), el('dd', {}, s.habitat),
+        el('dt', {}, 'Look for'), el('dd', {}, s.look),
+        el('dt', {}, 'Confused with'), el('dd', {}, s.confused),
+        el('dt', {}, 'Origin'), el('dd', {}, s.introduced ? 'Introduced, not native' : 'Native'),
+        el('dt', {}, 'Sightings'), el('dd', {}, `${seen.toLocaleString()} in this region. `, el('a', { href: s.photos, target: '_blank', rel: 'noopener noreferrer' }, 'Photos on iNaturalist'))));
+    return el('li', {}, details);
+  }
+}
+
+/** Months as ranges, joining December to January: "October to February". */
+export function spans(months: number[]): string {
+  if (months.length === 12) return 'All year';
+  const on = new Set(months), starts = months.filter((m) => !on.has(m === 1 ? 12 : m - 1));
+  return starts.map((m) => {
+    let end = m;
+    while (on.has((end % 12) + 1)) end = (end % 12) + 1;
+    return end === m ? MONTHS[m - 1] : `${MONTHS[m - 1]} to ${MONTHS[end - 1]}`;
+  }).join(', ');
+}

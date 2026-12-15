@@ -20,7 +20,10 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=server /app ./
 COPY data/ data/
-ENV DataPath=/app/data ASPNETCORE_HTTP_PORTS=8080
+# The only folder Foray writes to: accounts, pins and sign-in keys. Mount a volume here to keep them.
+RUN mkdir /state && chown $APP_UID /state
+ENV DataPath=/app/data StatePath=/state ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080
+VOLUME /state
 USER $APP_UID
 ENTRYPOINT ["dotnet", "Foray.Web.dll"]

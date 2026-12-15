@@ -1,16 +1,32 @@
 export type Mode = 'mushrooms' | 'berries' | 'scenic';
 export interface Point { lat: number; lon: number }
-export interface Place extends Point { name: string | null; kind: string }
+/** Contact details and notes, where the data has them: address, phone, website, category, access, fee, note. */
+export type Details = Record<string, string>;
+export interface Place extends Point { name: string | null; kind: string; details?: Details | null }
+export interface Stop extends Place { at: number; off: number }
+export interface Parking extends Place { name: string; distance: number }
+export interface PinFields extends Point { name: string; note: string; kind: string }
+export interface Pin extends PinFields { id: number }
+export interface Me { user: string | null; pins: Pin[] }
+export interface Meta { area: string; bounds: [number, number, number, number]; kilometers: number; sights: number; release: string; tiles: string }
+export interface Geography { states: GeoJSON.FeatureCollection<GeoJSON.Geometry, { code: string; name: string }>; towns: [name: string, lon: number, lat: number, zoom: number][] }
+export interface Sighting { seen: number; months: number[] }
+export interface Species {
+  id: string; group: 'mushrooms' | 'berries'; name: string; latin: string; figure: string; use: 'eaten' | 'caution' | 'inedible' | 'poisonous' | 'deadly';
+  habitat: string; look: string; confused: string; introduced: boolean; photos: string; regions: Record<string, Sighting>;
+}
+export interface Region { id: string; name: string; states: string[] }
+export interface Guide { regions: Region[]; species: Species[] }
 export interface Spot extends Point {
   title: string; reason: string; kind: string; at: number; length: number; park: string | null; website: string | null;
 }
 export interface Route {
   length: number; trailShare: number; sidewalkShare: number; streetShare: number; bareLength: number;
-  repeatedShare: number; habitatLength: number; isLoop: boolean;
-  spots: Spot[]; stops: Place[]; legs: { name: string; length: number }[]; parks: string[]; line: Point[];
+  repeatedShare: number; habitatLength: number; isLoop: boolean; shape: 'loop' | 'out-and-back' | 'one-way';
+  spots: Spot[]; stops: Stop[]; legs: { name: string; length: number }[]; parks: string[]; line: Point[];
 }
 export interface Plan { mode: Mode; miles: number; start: Point; routes: Route[]; note: string | null; suggestions: Place[] }
-export interface Request extends Point { miles: number; mode: Mode }
+export interface Request extends Point { miles: number; mode: Mode; through: Point[]; end: Point | null; avoid: Point[]; avoidBare: boolean }
 
 /** A failure with words worth showing. */
 export class Problem extends Error {
@@ -28,14 +44,29 @@ async function send(url: string, init?: RequestInit): Promise<Response> {
   if (response.ok) return response;
   const body = await response.json().catch(() => ({}));
   if (response.status === 422 || response.status === 429) throw new Problem(body.code, body.detail, body.suggestions);
-  throw new Problem('server', 'Something went wrong while planning that loop. Try again in a moment.');
+  throw new Problem('server', 'Something went wrong on the server. Try again in a moment.');
 }
 
 const post = (url: string, body: unknown, signal?: AbortSignal) =>
   send(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
 
-const only = ({ lat, lon, miles, mode }: Request): Request => ({ lat, lon, miles, mode });
+const json = <T>(r: Response): Promise<T> => r.json();
+const only = ({ lat, lon, miles, mode, through, end, avoid, avoidBare }: Request): Request => ({ lat, lon, miles, mode, through, end, avoid, avoidBare });
 
-export const plan = async (request: Request, signal: AbortSignal): Promise<Plan> => (await post('/api/loops', only(request), signal)).json();
-export const search = async (q: string, signal: AbortSignal): Promise<Place[]> => (await send(`/api/search?q=${encodeURIComponent(q)}`, { signal })).json();
-export const gpx = async (request: Request, route: number): Promise<Blob> => (await post(`/api/gpx?route=${route}`, only(request))).blob();
+export const plan = async (request: Request, signal: AbortSignal) => json<Plan>(await post('/api/loops', only(request), signal));
+export const search = async (q: string, signal: AbortSignal) => json<Place[]>(await send(`/api/search?q=${encodeURIComponent(q)}`, { signal }));
+export const gpx = async (request: Request, route: number) => (await post(`/api/gpx?route=${route}`, only(request))).blob();
+export const parking = async ({ lat, lon }: Point) => json<Parking[]>(await post('/api/parking', { lat, lon }));
+export const meta = async () => json<Meta>(await send('/api/meta'));
+export const geography = async () => json<Geography>(await send('/api/states'));
+export const guide = async () => json<Guide>(await send('/api/guide'));
+
+export const me = async () => json<Me>(await send('/api/me'));
+export const signIn = async (username: string, password: string, isNew: boolean) =>
+  json<Me>(await post(`/api/account/${isNew ? 'register' : 'login'}`, { username, password }));
+export const signOut = () => post('/api/account/logout', {});
+export const deleteAccount = (password: string) => post('/api/account/delete', { password });
+export const addPin = async (pin: PinFields) => json<Pin>(await post('/api/pins', pin));
+export const changePin = async (id: number, pin: PinFields) =>
+  json<Pin>(await send(`/api/pins/${id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(pin) }));
+export const removePin = (id: number) => send(`/api/pins/${id}`, { method: 'DELETE' });

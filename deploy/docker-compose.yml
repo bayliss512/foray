@@ -13,6 +13,8 @@ services:
     restart: unless-stopped
     read_only: true
     tmpfs: [/tmp]
+    # Accounts and pins. Everything else in the container is read-only and replaceable.
+    volumes: ["state:/state"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     # Bound to this machine only: the public comes in through the tunnel, never this port.
@@ -38,3 +40,6 @@ services:
     depends_on:
       web:
         condition: service_healthy
+
+volumes:
+  state:

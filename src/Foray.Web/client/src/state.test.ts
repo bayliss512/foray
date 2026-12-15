@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { duration, EXAMPLE, fromQuery, miles, percentages, toQuery } from './state';
+import { spans } from './guide';
+import { eligible, never } from './national';
+import { phone } from './results';
+import { duration, fromQuery, miles, newTrip, percentages, toQuery } from './state';
 
 describe('shared links', () => {
   it('survive a round trip', () => {
-    const state = { lat: 41.25, lon: -96.01, miles: 6.5, mode: 'mushrooms' as const, label: 'Elmwood Park & ravine', route: 2 };
-    expect(fromQuery(toQuery(state))).toEqual(state);
+    const trip = { ...newTrip(), start: { lat: 41.25, lon: -96.01, label: 'Elmwood Park & ravine' }, miles: 6.5, route: 2,
+      through: [{ lat: 41.26, lon: -96.02 }, { lat: 41.27, lon: -96.03 }], end: { lat: 41.2, lon: -96 }, avoid: [{ lat: 41.21, lon: -96.1 }], avoidBare: true };
+    expect(fromQuery(toQuery(trip))).toEqual(trip);
   });
-  it('fall back to the example when the start is missing or broken', () => {
-    for (const q of ['', '?at=hello', '?at=41', '?at=999,0', '?at=41,NaN']) expect(fromQuery(q)).toEqual(EXAMPLE);
+  it('are empty without a start', () => {
+    expect(toQuery(newTrip())).toBe('');
+    for (const q of ['', '?at=hello', '?at=41', '?at=999,0', '?at=41,NaN']) expect(fromQuery(q)).toEqual(newTrip());
   });
-  it('repair bad distances, modes and route numbers', () => {
-    expect(fromQuery('?at=41.2,-96&mi=900&find=gold&route=77')).toMatchObject({ miles: 4, mode: 'berries', route: 0 });
+  it('repair bad distances, modes, points and route numbers', () => {
+    expect(fromQuery('?at=41.2,-96&mi=900&find=gold&route=77&via=41.3,-96;nope;41.4,-96&end=x')).toMatchObject(
+      { miles: 4, mode: 'mushrooms', route: 0, through: [{ lat: 41.3, lon: -96 }, { lat: 41.4, lon: -96 }], end: null });
   });
 });
 
@@ -26,5 +32,27 @@ describe('wording', () => {
   it('makes percentages add up', () => {
     expect(percentages([1, 1, 1]).reduce((a, b) => a + b)).toBe(100);
     expect(percentages([0.5, 0.5, 0])).toEqual([50, 50, 0]);
+  });
+  it('joins months into seasons, across the new year', () => {
+    expect(spans([4, 5])).toBe('April to May');
+    expect(spans([1, 2, 10, 11, 12])).toBe('October to February');
+    expect(spans([5, 9, 10])).toBe('May, September to October');
+    expect(spans([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])).toBe('All year');
+  });
+  it('formats US phone numbers and leaves others alone', () => {
+    expect(phone('+14025551234')).toBe('(402) 555-1234');
+    expect(phone('+442071234567')).toBe('+442071234567');
+  });
+});
+
+describe('where foraging can count outside Omaha', () => {
+  it('needs a park, recreation ground or named protected area', () => {
+    expect(eligible({ subtype: 'park', class: 'park' })).toBe(true);
+    expect(eligible({ subtype: 'protected', class: 'nature_reserve', '@name': 'A preserve' })).toBe(true);
+    expect(eligible({ subtype: 'protected', class: 'nature_reserve' })).toBe(false);
+    expect(eligible({ subtype: 'residential', class: 'residential' })).toBe(false);
+  });
+  it('never includes farmland, tribal land, golf courses or cemeteries', () => {
+    for (const p of [{ class: 'farmland' }, { class: 'aboriginal_land' }, { subtype: 'golf' }, { class: 'cemetery' }]) expect(never(p)).toBe(true);
   });
 });

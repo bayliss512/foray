@@ -1,16 +1,16 @@
 # Foray
 
-**Choose a distance and what you want to find, and get a walking or running loop through the most promising parts of Omaha.**
+**A map of promising mushroom and berry ground, a guide to what grows in each part of the US, and walking loops through the best of Omaha.**
 
-Foray has three modes (Mushrooms, Berries and Scenic) and is built entirely on [Overture Maps](https://overturemaps.org/) data.
+Built on [Overture Maps](https://overturemaps.org/) data. The map and guide cover the whole country. Route planning covers Douglas and Sarpy counties, Nebraska.
 
 **Try it: [foray.ashleybayliss.com](https://foray.ashleybayliss.com/)**
 
-![Foray showing a 4.2 mile berry loop around Zorinsky Lake, with numbered spots and shaded woodland edge](docs/screenshots/desktop-berries.png)
+![Foray's map of Omaha with promising mushroom ground shaded, and icons for mushrooms, woods and camps](docs/screenshots/desktop-map.png)
 
-| Phone | Mushrooms, dark theme |
-|---|---|
-| <img src="docs/screenshots/phone-mushrooms.png" width="240" alt="Foray on a phone"> | <img src="docs/screenshots/desktop-dark.png" width="560" alt="A mushroom loop in Fontenelle Forest"> |
+| A route | The field guide | Phone |
+|---|---|---|
+| <img src="docs/screenshots/desktop-route.png" width="400" alt="A mushroom loop in Fontenelle Forest, with its summary beside the map"> | <img src="docs/screenshots/desktop-guide.png" width="400" alt="The field guide listing mushrooms of the Pacific Northwest, with the months each is found"> | <img src="docs/screenshots/phone-route.png" width="150" alt="The same route on a phone"> |
 
 ## Why I chose this
 
@@ -32,6 +32,9 @@ I used Claude throughout, and **Claude wrote the code**. The direction, the deci
 | Requiring that an average citizen would use it | Scoring every idea against that requirement |
 | Choosing Omaha, and naming downtown, private farmland and private residential land as areas that should score badly | Excluding land by default, and showing habitat separately from permission |
 | Choosing the name, stack, modes, visual style and hosting | Suggesting the name and the options I chose from; the code, tests and build plan |
+| **The second version:** a national map, a regional guide, saved pins, parking, a right-click menu, layers, and a quieter field-manual panel that starts closed | How to do it: finding habitat in the browser, the tile pipeline, the guide's entries and how they're checked |
+| Spotting that clicks moved the start, that a route couldn't be turned off, and that street-side path lines were wrong | Fixing those, and finding that Overture's ready-made tiles drop most roads and park types when zoomed out |
+| Confirming that the mushroom map is fairly accurate around Omaha | |
 
 Claude named the four places used to check the scoring (Fontenelle Forest, Zorinsky Lake, Chalco Hills and the Keystone Trail). I'd been about to name the same ones.
 
@@ -47,18 +50,29 @@ Claude named the four places used to check the scoring (Fontenelle Forest, Zorin
 | Errand optimizer, "what can I reach?" | Claude's, the first built on my routing and destination ideas | Me | Google Maps does most of it, with live traffic |
 | Shade routing | Claude's | Me | Not enough interest |
 
+## What it does
+
+- **Opens on a map, not a form.** The side panel stays closed until something needs it, and details stay folded until asked for (designers call this progressive disclosure).
+- **Shows where to look.** Promising ground is shaded or hatched, with adjustable strength. Icons mark the best spots, woods, camps, parking, food and restrooms.
+- **Says what grows there.** 57 mushrooms and berries across 11 regions, with the months they're found, what they're mistaken for, and whether they're poisonous.
+- **Plans a walk.** Choose a distance, then shape the route: pass through places, end somewhere else, or avoid an area or streets with no mapped sidewalk. Export it as GPX or share a link.
+- **Suggests where to park,** from mapped lots and residential streets that meet a trail.
+- **Keeps your pins.** Right-click, or press and hold, to save one. A cookie ties them to your browser, and an optional account carries them to other devices.
+
 ## How it works
 
-1. **Extract.** Python and DuckDB pull Douglas and Sarpy counties from Overture's public GeoParquet files.
+1. **Extract.** Python and DuckDB pull Omaha, and the country's main roads and public land, from Overture's public GeoParquet files.
 2. **Score.** Every stretch of path gets a Mushrooms, Berries and Scenic score from the land cover, water, parks and sights around it.
 3. **Route.** A C# engine builds loops of the requested length, favoring high scores and avoiding repeated streets and roads with no mapped sidewalk.
-4. **Explain.** Each loop says what it passes and why each spot was picked.
+4. **Explain.** Each route says what it passes and why each spot was picked.
 
-Overture themes used: transportation, base (land, land cover, land use, water, infrastructure), places, buildings and divisions. The basemap is also built from Overture, so no other map service is involved.
+Outside Omaha, the browser works out habitat as you pan, by the same rules, from land cover, water and public land tiles. The shading itself never has to be precomputed for the whole country.
+
+Overture themes used: transportation, base (land, land cover, land use, water, infrastructure), places, buildings and divisions. The map is built from Overture too, so no other map service is involved. The guide's months and regions come from research-grade [iNaturalist](https://www.inaturalist.org/) sightings.
 
 ## Does it work?
 
-**Scores match local knowledge.** I named areas that should score well or badly, and `pipeline/evaluate.py` checks them. Average scores, from 0 to 1:
+**Scores match local knowledge.** From what I know of Omaha, the mushroom map is fairly accurate. I've never found berries, so I can't vouch for that one. `pipeline/evaluate.py` also checks areas that should score well or badly. Average scores, from 0 to 1:
 
 | Area | Mushrooms | Berries | Scenic |
 |---|---|---|---|
@@ -72,26 +86,33 @@ Overture themes used: transportation, base (land, land cover, land use, water, i
 
 This shows the scoring behaves as intended. It doesn't prove anything grows there.
 
-**Routes hold up.** Of 1,800 requests from random points on the network, 90% returned a true loop. The rest returned a labeled out-and-back or an explanation. Typical loops land within about 2% of the requested distance, with 3 to 5% on streets that have no mapped sidewalk. Median planning time was 80 ms on my desktop, and 95% finished within 0.7 seconds.
+**Routes hold up.** Of 1,800 requests from random points on the network, 90% returned a true loop. The rest returned a labeled out-and-back or an explanation. Typical loops land within about 2% of the requested distance, with 3 to 5% on streets that have no mapped sidewalk. Median planning time was about 50 ms on my desktop, and 95% finished within about 0.3 seconds.
 
-**A trap worth knowing about:** Overture's land cover includes simplified copies for zoomed-out maps. Counting them all made downtown Omaha look 91% forested. Using only the detailed version brought it to 0%.
+**Two traps worth knowing about:**
+
+- Overture's land cover includes simplified copies for zoomed-out maps. Counting them all made downtown Omaha look 91% forested. Using only the detailed version brought it to 0%.
+- Overture's ready-made map tiles drop most roads, and what kind of land each park is, until you zoom far in. Highways came out in pieces and most parks counted for nothing, so Foray builds its own national tiles for those zooms.
 
 ## Trade-offs and cuts
 
 - **Land is excluded by default.** Overture doesn't say who owns land. Foraging scores only count inside mapped parks, protected areas and recreation grounds. This misses some good spots, but is much less likely to send someone onto private property.
-- **Habitat, not finds.** The data has no species, soil, season or rainfall, so Foray says "promising habitat" and never promises a find.
-- **One metro area, done properly,** instead of everywhere done roughly.
-- **Cut:** accounts, turn-by-turn navigation, AI chat, live conditions and the Iowa side of the metro.
+- **Habitat, not finds.** The data has no species, soil or rainfall, so Foray says "promising ground" and never promises a find. The guide is kept separate from the map: it covers a region, not a spot.
+- **Routes in one metro area, done properly,** instead of everywhere done roughly. A national walking network would need a routing server far bigger than my PC.
+- **Close-up detail outside Omaha streams from Overture's own tiles.** Overture offers them for looking at the data, not for production, and removes each release after about 60 days. Foray switches to the newest release by itself, and falls back to its own zoomed-out map if they're unreachable. A busier site should host its own.
+- **Accounts hold a username, a password and pins.** Not asking for an email means less to leak, but a lost password can't be reset.
+- **Cut:** turn-by-turn navigation, AI chat, live conditions, and photos in the guide (it links to iNaturalist instead).
 
 ## Known limits
 
 - A mapped park isn't proof that the public may enter or that foraging is allowed. Check with the land manager.
+- Suggested street parking is a guess from the kind of street. Overture has no parking rules, and no opening hours for businesses.
 - "No mapped sidewalk" can mean there isn't one, or that nobody has mapped it yet.
-- **Never eat anything you can't identify with certainty.** Foray can't tell you what's edible.
+- The guide's seasons follow when people post sightings, so they lean toward good weather and popular places.
+- **Never eat anything you can't identify with certainty.** Foray can't tell you what's edible, and the guide isn't enough to identify anything.
 
 ## Run it
 
-Needs the .NET 10 SDK and Node 24. The processed Omaha data is in the repository, so nothing else has to be downloaded.
+Needs the .NET 10 SDK and Node 24. The processed data is in the repository. Close-up map detail outside Omaha needs an internet connection.
 
 ```bash
 cd src/Foray.Web/client && npm ci && npm run build && cd -
@@ -108,21 +129,23 @@ python -m pytest pipeline/tests
 (cd src/Foray.Web/client && npm test && npx playwright install chromium && npm run e2e)
 dotnet run -c Release --project tests/Foray.Bench     # the 1,800-request check
 
-# Rebuild the data from Overture (up to about 370 MB)
+# Rebuild the data from Overture (about 370 MB for Omaha)
 cd pipeline && pip install -r requirements.txt
-python download.py && python build.py && python tiles.py && python evaluate.py
+python download.py && python usmap.py && python build.py && python tiles.py && python evaluate.py
+python usdetail.py                                    # national roads and public land; reads about 10 GB
+python guide.py                                       # the guide, checked against iNaturalist
 python evaluate.py 41.2345,-96.1234                   # score your own spots; nothing is saved
 ```
 
 Every scoring number is in [`pipeline/weights.json`](pipeline/weights.json).
 
-**Deployment:** Docker Compose behind a Cloudflare Tunnel on my Linux PC. Copy `deploy/.env.example` to `deploy/.env`, add the tunnel token, and run `docker compose up -d --build` in `deploy/`. `deploy/update.sh` pulls and rebuilds. `deploy/install-arch.sh` wraps those steps for a fresh Arch machine, but I haven't used it: Docker was already set up on mine. The image also runs on any host that takes a Dockerfile (port 8080, about 125 MB of memory).
+**Deployment:** Docker Compose behind a Cloudflare Tunnel on my Linux PC. Copy `deploy/.env.example` to `deploy/.env`, add the tunnel token, and run `docker compose up -d --build` in `deploy/`. `deploy/update.sh` pulls and rebuilds. Accounts and pins live in the `state` volume, which is the only thing to back up. `deploy/install-arch.sh` wraps those steps for a fresh Arch machine, but I haven't used it: Docker was already set up on mine. The image also runs on any host that takes a Dockerfile (port 8080, about 125 MB of memory).
 
 | Folder | What's inside |
 |---|---|
 | `pipeline/` | Extraction, scoring and map tiles (Python, DuckDB) |
 | `src/Foray.Core/` | Route engine (C#, no dependencies) |
-| `src/Foray.Web/` | API and the map interface (ASP.NET Core, TypeScript, MapLibre) |
+| `src/Foray.Web/` | API, accounts and the map interface (ASP.NET Core, SQLite, TypeScript, MapLibre) |
 | `data-check/` | The first look at the data, before anything was built |
 
 </details>

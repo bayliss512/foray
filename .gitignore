@@ -12,3 +12,4 @@ TestResults/
 .env
 *.log
 test-results/
+state/

@@ -10,7 +10,7 @@ public enum Mode { Mushrooms, Berries, Scenic }
 public enum WayKind : byte { Trail, Sidewalk, Street, BareStreet }
 
 [Flags]
-public enum Surroundings : byte { None = 0, Woods = 1, WoodEdge = 2, NearStream = 4, Eligible = 8 }
+public enum Surroundings : byte { None = 0, Woods = 1, WoodEdge = 2, NearStream = 4, Eligible = 8, Residential = 16 }
 
 public readonly record struct GeoPoint(double Lat, double Lon);
 

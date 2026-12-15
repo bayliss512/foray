@@ -4,14 +4,13 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace Foray.Tests;
 
 /// <summary>The real app on the real Omaha data.</summary>
-public class ApiTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
+public class ApiTests(ForayApp app) : IClassFixture<ForayApp>
 {
-    private readonly HttpClient _http = factory.WithWebHostBuilder(b => b.UseSetting("LoopsPerMinute", "1000")).CreateClient();
+    private readonly HttpClient _http = app.CreateClient();
     private static readonly object Zorinsky = new { lat = 41.2187, lon = -96.1655, miles = 4, mode = "berries" };
 
     private async Task<JsonElement> Post(object body, HttpStatusCode expected)
@@ -99,9 +98,75 @@ public class ApiTests(WebApplicationFactory<Program> factory) : IClassFixture<We
     [Fact]
     public async Task Too_many_requests_are_turned_away()
     {
-        var http = factory.WithWebHostBuilder(b => b.UseSetting("LoopsPerMinute", "2")).CreateClient();
+        var http = app.WithWebHostBuilder(b => b.UseSetting("LoopsPerMinute", "2")).CreateClient();
         var codes = new List<HttpStatusCode>();
         for (int i = 0; i < 3; i++) codes.Add((await http.PostAsJsonAsync("/api/loops", Zorinsky)).StatusCode);
         Assert.Equal([HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.TooManyRequests], codes);
     }
+
+    private static readonly object[] Along = [new { lat = 41.2166, lon = -96.1755 }];
+
+    [Fact]
+    public async Task Routes_pass_through_chosen_points_and_end_where_asked()
+    {
+        var route = (await Post(new { lat = 41.2187, lon = -96.1655, miles = 4, mode = "scenic", through = Along }, HttpStatusCode.OK)).GetProperty("routes")[0];
+        Assert.True(Nearest(route, 41.2166, -96.1755) < 0.004, "misses the chosen point");
+        route = (await Post(new { lat = 41.2187, lon = -96.1655, miles = 2, mode = "scenic", end = Along[0] }, HttpStatusCode.OK)).GetProperty("routes")[0];
+        Assert.Equal("one-way", route.GetProperty("shape").GetString());
+        var last = route.GetProperty("line").EnumerateArray().Last();
+        Assert.True(Math.Abs(last.GetProperty("lat").GetDouble() - 41.2166) < 0.004, "ends somewhere else");
+    }
+
+    [Fact]
+    public async Task Routes_keep_out_of_areas_to_avoid()
+    {
+        var before = (await Post(Zorinsky, HttpStatusCode.OK)).GetProperty("routes")[0].GetProperty("line").EnumerateArray().ToList();
+        var middle = before[before.Count / 2];
+        double lat = middle.GetProperty("lat").GetDouble(), lon = middle.GetProperty("lon").GetDouble();
+        var after = (await Post(new { lat = 41.2187, lon = -96.1655, miles = 4, mode = "berries", avoid = new[] { new { lat, lon } } }, HttpStatusCode.OK)).GetProperty("routes")[0];
+        Assert.True(Nearest(after, lat, lon) > 0.001, "still goes there");
+    }
+
+    [Fact]
+    public async Task Too_many_points_are_refused()
+    {
+        var through = Enumerable.Repeat(Along[0], 6);
+        Assert.True((await Post(new { lat = 41.2, lon = -96, miles = 4, mode = "scenic", through }, HttpStatusCode.BadRequest)).GetProperty("errors").TryGetProperty("through", out _));
+    }
+
+    private static double Nearest(JsonElement route, double lat, double lon) => route.GetProperty("line").EnumerateArray()
+        .Min(p => Math.Abs(p.GetProperty("lat").GetDouble() - lat) + Math.Abs(p.GetProperty("lon").GetDouble() - lon));
+
+    [Fact]
+    public async Task Parking_is_close_and_says_what_it_is()
+    {
+        var response = await _http.PostAsJsonAsync("/api/parking", new { lat = 41.2187, lon = -96.1655 });
+        var options = (await response.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().ToList();
+        Assert.NotEmpty(options);
+        Assert.All(options, o => Assert.Contains(o.GetProperty("kind").GetString(), new[] { "lot", "street" }));
+        Assert.All(options, o => Assert.InRange(o.GetProperty("distance").GetDouble(), 0, 3000));
+    }
+
+    [Fact]
+    public async Task Search_covers_the_country_with_Omaha_first()
+    {
+        var far = await _http.GetFromJsonAsync<JsonElement>("/api/search?q=asheville");
+        Assert.Equal("Asheville, NC", far[0].GetProperty("name").GetString());
+        var none = await _http.GetFromJsonAsync<JsonElement>("/api/search?q=precinct");
+        Assert.DoesNotContain(none.EnumerateArray(), p => p.GetProperty("name").GetString()!.EndsWith("Precinct"));
+    }
+
+    [Fact]
+    public async Task The_guide_has_species_for_every_region()
+    {
+        var guide = await _http.GetFromJsonAsync<JsonElement>("/api/guide");
+        var species = guide.GetProperty("species").EnumerateArray().ToList();
+        foreach (var region in guide.GetProperty("regions").EnumerateArray())
+            Assert.True(species.Count(s => s.GetProperty("regions").TryGetProperty(region.GetProperty("id").GetString()!, out _)) >= 8, region.ToString());
+        Assert.All(species, s => Assert.NotEmpty(s.GetProperty("confused").GetString()!));
+    }
+
+    [Fact]
+    public void The_newest_tile_release_is_tried_first() =>
+        Assert.Equal(["2026-12-16.0", "2026-11-18.0"], Foray.Web.TileRelease.Releases("<a>2026-11-18.0</a> 2026-12-16.0 2026-11-18.0"));
 }

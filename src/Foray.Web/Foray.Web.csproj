@@ -7,6 +7,9 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);client/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.*" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Foray.Core\Foray.Core.csproj" />
   </ItemGroup>
 </Project>

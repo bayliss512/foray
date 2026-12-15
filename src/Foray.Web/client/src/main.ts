@@ -1,277 +1,540 @@
-import '@fontsource-variable/newsreader/opsz.css';
+import '@fontsource/barlow-condensed/latin-600.css';
+import '@fontsource/barlow-condensed/latin-700.css';
 import '@fontsource-variable/instrument-sans';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 import * as api from './api';
-import { calm, MapView, type Theme } from './map';
-import { el, showPlan, showProblem, showWaiting, type Actions } from './results';
-import { fromQuery, toQuery, type State } from './state';
+import { $, action, el, toast } from './dom';
+import { GuidePanel, regionLayers, regionOf } from './guide';
+import { drawBadges, icon, type IconName } from './icons';
+import { calm, MapView, type Role, type Thing } from './map';
+import { closeMenu, openMenu } from './menu';
+import { startNational } from './national';
+import { pinForm, Pins } from './pins';
+import { contact, KIND_NAME, openSection, routeTitle, showParking, showPlan, showProblem, showWaiting, showWelcome, type Actions } from './results';
+import { placeSearch } from './search';
+import { fromQuery, MOST_POINTS, newTrip, toQuery, type Trip } from './state';
+import type { LayerKey, View } from './style';
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const results = $('results'), place = $<HTMLInputElement>('place'), matches = $('matches'), slider = $<HTMLInputElement>('miles');
-const sheet = $('sheet'), handle = $<HTMLButtonElement>('handle');
+for (const slot of document.querySelectorAll<HTMLElement>('[data-icon]')) slot.append(icon(slot.dataset.icon as IconName));
+const results = $('results'), panel = $('panel'), place = $<HTMLInputElement>('place'), slider = $<HTMLInputElement>('miles');
+const phone = matchMedia('(max-width: 800px)');
 
-// Douglas and Sarpy counties. The server makes the final call on what's inside.
-const BOUNDS: [number, number, number, number] = [-96.471, 40.987, -95.852, 41.394];
-const UNNAMED = 'Chosen spot on the map';
+// Settings -------------------------------------------------------------------------------------------
 
-const state: State = fromQuery(location.search);
-let plan: api.Plan | null = null;
-let pending: AbortController | null = null;
-let timer = 0;
+const LAYERS: Record<LayerKey, [IconName, string]> = {
+  mushrooms: ['mushroom', 'Mushrooms'], berries: ['berry', 'Berries'], forest: ['forest', 'Woods'], camp: ['camp', 'Camps'],
+  parking: ['parking', 'Parking'], food: ['coffee', 'Food'], restrooms: ['toilets', 'Restrooms'], trails: ['route', 'Trails'],
+};
+const STANDARD: View = {
+  theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', mode: 'mushrooms', fill: 'shade', strength: 0.5, bestOnly: false,
+  on: { mushrooms: true, berries: false, forest: true, camp: true, parking: false, food: false, restrooms: false, trails: true },
+};
+let trip: Trip = fromQuery(location.search);
+const view: View = remembered();
+view.mode = trip.mode;
+if (trip.start) showGroundFor(trip.mode);
 
-// Theme ---------------------------------------------------------------------------------------------
-const stored = localStorage.getItem('theme');
-let theme: Theme = stored === 'light' || stored === 'dark' ? stored : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-const themeButton = $<HTMLButtonElement>('theme');
-const SUN = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M5 5l1.800 1.800M17.200 17.200 19 19M19 5l-1.800 1.800M6.800 17.200 5 19"/></svg>';
-const MOON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500z"/></svg>';
-
-function applyTheme() {
-  document.documentElement.dataset.theme = theme;
-  document.documentElement.dataset.mode = state.mode;
-  themeButton.setAttribute('aria-label', `Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`);
-  themeButton.innerHTML = theme === 'dark' ? SUN : MOON;
-  $('legend').hidden = state.mode === 'scenic';
-  $('legend').textContent = state.mode === 'mushrooms' ? 'Damp woods in mapped parks and preserves' : 'Woodland edge in mapped parks and preserves';
+/** Show the ground a route is looking for, in place of the other kind. */
+function showGroundFor(mode: api.Mode) {
+  if (mode !== 'scenic') { view.on.mushrooms = mode === 'mushrooms'; view.on.berries = mode === 'berries'; }
 }
-applyTheme();
-themeButton.addEventListener('click', () => {
-  theme = theme === 'dark' ? 'light' : 'dark';
-  localStorage.setItem('theme', theme);
-  applyTheme();
-  map.restyle(theme, state.mode);
+function remembered(): View {
+  try {
+    const saved = JSON.parse(localStorage.getItem('view') ?? '{}') as Partial<View>;
+    return { ...STANDARD, ...saved, on: { ...STANDARD.on, ...saved.on } };
+  } catch { return { ...STANDARD, on: { ...STANDARD.on } }; }
+}
+function applyView() {
+  localStorage.setItem('view', JSON.stringify(view));
+  document.documentElement.dataset.theme = view.theme;
+  document.documentElement.dataset.mode = view.mode;
+  map?.look({ ...view, on: { ...view.on } });
+  drawChips();
+  drawLayers();
+}
+
+// Start-up -------------------------------------------------------------------------------------------
+
+let map: MapView | null = null, meta: api.Meta, guide: GuidePanel, book: api.Guide, states: GeoJSON.FeatureCollection;
+let plan: api.Plan | null = null, pending: AbortController | null = null, timer = 0, hidden = false;
+const month = new Date().getMonth() + 1;
+applyView();
+
+async function begin() {
+  const [facts, geography, species, badges] = await Promise.all([api.meta(), api.geography(), api.guide(), drawBadges()]);
+  meta = facts;
+  book = species;
+  const regions = regionLayers(geography, species, month);
+  states = regions.states;
+  let finds = 0, warned = false;
+  startNational({
+    tiles: meta.tiles, home: meta.bounds,
+    onFinds: () => { clearTimeout(finds); finds = window.setTimeout(() => map?.showFinds(), 250); },
+    onTrouble: () => { if (!warned) toast("Close-up map detail isn't loading right now. The zoomed-out map still works."); warned = true; },
+  });
+  map = new MapView($('map'), { ...view }, badges, meta.bounds, opening(), regions, trip.start, insets());
+  map.insets = insets;
+  map.onClick = clicked;
+  map.onMenu = rightClicked;
+  map.onSpot = (i) => { openPanel('plan'); actions.pickSpot(i); };
+  map.onPoint = tripPointCard;
+  map.onDrag = (role, i, p) => {
+    if (role === 'start') setStart(p, null);
+    else changeTrip(() => { if (role === 'end') trip.end = p; else trip[role][i] = p; });
+  };
+  map.onPin = pinCard;
+  guide = new GuidePanel($('guide-panel'), species, { region: 'plains', see: (r) => { if (phone.matches) closePanel(); seeRegion(r.id); } });
+  $('coverage').textContent = `The map and the guide cover the whole United States. Routes, parking suggestions and numbered spots cover ${meta.area}, with ${Math.round(meta.kilometers / 1.609).toLocaleString()} miles of walkable ways.`;
+  $('map').dataset.ready = 'true';
+  void pins.load();
+  if (trip.start) { openPanel('plan', false); void find(true); void loadParking(trip.start); } else welcome();
+}
+
+const pins = new Pins({ changed: (all) => map?.showPins(all), go: (pin) => { if (phone.matches) closePanel(); map?.goTo(pin, 15); pinCard(pin); } });
+
+/** Room the interface takes up, for framing things on the map. */
+function insets() {
+  const box = (id: string) => ($(id).hidden ? null : $(id).getBoundingClientRect()), open = box('panel'), bar = box('trip-bar');
+  if (phone.matches) return { top: 130, right: 30, left: 30, bottom: Math.max(70, innerHeight - Math.min(open?.top ?? innerHeight, bar?.top ?? innerHeight)) + 20 };
+  return { top: 90, right: 70, bottom: bar ? 90 : 40, left: Math.max(120, (open?.right ?? 72) + 45) };
+}
+/** A phone can't show both counties close enough for any detail, so it gets the city. */
+const opening = (): api.Meta['bounds'] => (phone.matches ? [-96.2, 41.12, -95.87, 41.37] : meta.bounds);
+const covered = (p: api.Point) => p.lon > meta.bounds[0] && p.lon < meta.bounds[2] && p.lat > meta.bounds[1] && p.lat < meta.bounds[3];
+
+// Panels: closed until something calls for one -----------------------------------------------------------
+
+type PanelName = 'plan' | 'guide' | 'pins' | 'about';
+const TITLE: Record<PanelName, string> = { plan: 'Plan a route', guide: 'Field guide', pins: 'Your pins', about: 'About Foray' };
+let showing: PanelName | null = null;
+
+function openPanel(name: PanelName, focus = true) {
+  if (showing !== name) {
+    showing = name;
+    for (const key of Object.keys(TITLE)) $(`${key}-panel`).hidden = key !== name;
+    $('panel-title').textContent = TITLE[name];
+    $('sheet').scrollTop = 0;
+  }
+  panel.hidden = false;
+  if (name === 'guide' && map && map.zoom >= 4) guide.show(regionOf(states, map.center.lon, map.center.lat));
+  settlePanel();
+  if (focus) panel.focus({ preventScroll: true });
+}
+function closePanel() {
+  const was = showing;
+  showing = null;
+  panel.hidden = true;
+  picking(false);
+  settlePanel();
+  if (was && panel.contains(document.activeElement)) document.querySelector<HTMLElement>(`[data-panel=${was}]`)?.focus();
+}
+function settlePanel() {
+  document.body.classList.toggle('open', !!showing);
+  for (const b of document.querySelectorAll<HTMLElement>('[data-panel]')) b.setAttribute('aria-expanded', String(b.dataset.panel === showing));
+  drawBar();
+}
+for (const b of document.querySelectorAll<HTMLElement>('[data-panel]'))
+  b.addEventListener('click', () => (b.dataset.panel === showing ? closePanel() : openPanel(b.dataset.panel as PanelName)));
+$('panel-close').addEventListener('click', closePanel);
+$('home').addEventListener('click', () => { const [w, s, e, n] = opening(); map?.fitTo([[w, s], [e, n]]); });
+addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || $<HTMLDialogElement>('account-box').open) return;
+  if (!$('layers').hidden) toggleLayers(false);
+  else if (document.querySelector('.maplibregl-popup')) map?.closeCard();
+  else if (showing) closePanel();
 });
 
-// Map -----------------------------------------------------------------------------------------------
-const map = new MapView($('map'), theme, state.mode, BOUNDS, state);
-map.onTap = (p) => moveTo(p, null);
-map.onSpot = (i) => {
-  setSheet(true);
-  actions.pickSpot(i);
-  $(`spot-${i}`)?.focus({ preventScroll: true });
-};
+// Planning -------------------------------------------------------------------------------------------
 
-// Planning ------------------------------------------------------------------------------------------
+const spotItems = () => [...results.querySelectorAll('.spots li')];
 const actions: Actions = {
   pickRoute(index) {
-    state.route = index;
+    trip.route = index;
     render();
-    results.querySelector<HTMLButtonElement>('.choices [aria-pressed="true"]')?.focus();
+    results.querySelector<HTMLButtonElement>('.tabs [aria-pressed="true"]')?.focus();
   },
   pickSpot(index) {
+    openSection('spots');
     spotItems().forEach((li, i) => li.classList.toggle('active', i === index));
     $(`spot-${index}`)?.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
-    map.highlight(index, true);
+    map?.highlight(index, true);
   },
-  hoverSpot: (index) => map.highlight(index ?? spotItems().findIndex((li) => li.classList.contains('active'))),
-  pickPlace: (p) => moveTo(p, p.name),
+  hoverSpot: (index) => map?.highlight(index ?? spotItems().findIndex((li) => li.classList.contains('active'))),
+  pickStop(stop) {
+    setLayer(['toilets', 'drinking_water'].includes(stop.kind) ? 'restrooms' : 'food', true, true);  // so the place shows among its neighbors
+    if (phone.matches) closePanel(); map?.goTo(stop, 16); thingCard({ ...stop, details: stop.details ?? {} });
+  },
+  pickPlace: (p) => setStart(p, p.name),
   async download(button) {
     button.disabled = true;
     try {
-      const url = URL.createObjectURL(await api.gpx(state, state.route));
-      el('a', { href: url, download: `foray-${state.mode}-${state.miles}mi.gpx` }).click();
+      const url = URL.createObjectURL(await api.gpx(asked(), trip.route));
+      el('a', { href: url, download: `foray-${trip.mode}-${trip.miles}mi.gpx` }).click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      flash(button, 'Downloaded');
-    } catch {
-      flash(button, 'Download failed');
-    }
+      toast('Downloaded. Open the file in your maps or watch app.');
+    } catch { toast("The download didn't work. Try again."); }
     button.disabled = false;
   },
-  async share(button) {
-    try {
-      await navigator.clipboard.writeText(location.href);
-      flash(button, 'Copied with start point');
-    } catch {
-      flash(button, 'Copy the address bar');
-    }
+  async share() {
+    try { await navigator.clipboard.writeText(location.href); toast('Link copied. It includes your start point.'); }
+    catch { toast("Couldn't copy. Use the address bar instead."); }
   },
+  clear: clearTrip,
   retry: () => void find(),
 };
-const spotItems = () => [...results.querySelectorAll('.spots li')];
 
-function flash(button: HTMLButtonElement, text: string) {
-  const label = (button.dataset.label ??= button.textContent!);
-  button.textContent = text;
-  setTimeout(() => { button.textContent = label; }, 2500);
+const asked = (): api.Request => ({ ...trip, lat: trip.start!.lat, lon: trip.start!.lon });
+
+/** Where to send people who haven't chosen a start. The same parks score best in data/places.json. */
+const GOOD_STARTS: Record<api.Mode, api.Place[]> = {
+  mushrooms: [{ name: 'Fontenelle Forest', kind: 'park', lat: 41.174054, lon: -95.895974 }, { name: 'Glenn Cunningham Lake Park', kind: 'park', lat: 41.349881, lon: -96.05233 }, { name: 'Zorinsky Lake Park', kind: 'park', lat: 41.221622, lon: -96.176933 }],
+  berries: [{ name: 'Chalco Hills Recreation Area', kind: 'park', lat: 41.161785, lon: -96.159084 }, { name: 'Zorinsky Lake Park', kind: 'park', lat: 41.221622, lon: -96.176933 }, { name: 'Glenn Cunningham Lake Park', kind: 'park', lat: 41.349881, lon: -96.05233 }],
+  scenic: [{ name: 'Glenn Cunningham Lake Park', kind: 'park', lat: 41.349881, lon: -96.05233 }, { name: 'Chalco Hills Recreation Area', kind: 'park', lat: 41.161785, lon: -96.159084 }, { name: 'Fontenelle Forest', kind: 'park', lat: 41.174054, lon: -95.895974 }],
+};
+
+function welcome() {
+  drawTrip();
+  showWelcome(results, trip.mode, GOOD_STARTS[trip.mode], actions);
 }
 
-function render() {
+function render(fit = true) {
   if (!plan) return;
-  state.route = Math.min(state.route, plan.routes.length - 1);
-  showPlan(results, plan, state.route, actions);
-  map.show(plan, state.route);
-  history.replaceState(null, '', toQuery(state));
+  trip.route = Math.min(trip.route, plan.routes.length - 1);
+  showPlan(results, plan, trip.route, actions);
+  drawBar();
+  map?.showTrip(trip, plan, { hidden, fit });
+  history.replaceState(null, '', location.pathname + toQuery(trip));
 }
 
-async function find() {
+async function find(fit = true) {
+  if (!trip.start) return;
   pending?.abort();
   const mine = (pending = new AbortController());
   results.setAttribute('aria-busy', 'true');
   showWaiting(results);
   try {
-    const answer = await api.plan(state, mine.signal);
+    const answer = await api.plan(asked(), mine.signal);
     if (mine.signal.aborted) return;
     plan = answer;
-    render();
+    render(fit);
+    // On a phone the form fills the sheet, so bring the answer up into view.
+    if (fit && phone.matches && showing === 'plan') results.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' });
   } catch (error) {
     if (mine.signal.aborted) return;
     plan = null;
-    map.show(null);
-    showProblem(results, error instanceof api.Problem ? error : new api.Problem('server', 'Something went wrong while planning that loop.'), actions);
+    map?.showTrip(trip, null);
+    drawBar();
+    showProblem(results, error instanceof api.Problem ? error : new api.Problem('server', 'Something went wrong while planning that route.'), actions);
   }
   results.setAttribute('aria-busy', 'false');
 }
 
-function replan(delay = 0) {
-  state.route = 0;
+/** Change what was asked for, then plan again. */
+function changeTrip(change: () => void, options: { delay?: number; fit?: boolean } = {}) {
+  change();
+  trip.route = 0;
+  hidden = false;
+  drawTrip();
   clearTimeout(timer);
-  timer = window.setTimeout(() => void find(), delay);
+  if (trip.start) timer = window.setTimeout(() => void find(options.fit ?? false), options.delay ?? 0);
 }
 
-function moveTo(p: api.Point, label: string | null) {
-  [state.lat, state.lon, state.label] = [p.lat, p.lon, label];
-  place.value = label ?? UNNAMED;
-  map.setStart(p);
-  closeMatches();
-  replan();
+function setStart(p: api.Point, label: string | null) {
+  if (!covered(p)) {
+    toast(`Routes only cover Omaha so far. The map and guide work everywhere.`);
+    if (plan) render(false);  // puts a dragged marker back
+    return;
+  }
+  picking(false);
+  map?.closeCard();
+  openPanel('plan', false);
+  changeTrip(() => { trip.start = { lat: p.lat, lon: p.lon, label }; }, { fit: true });
+  void loadParking(p);
 }
 
-// Controls ------------------------------------------------------------------------------------------
-for (const radio of document.querySelectorAll<HTMLInputElement>('input[name=mode]')) {
-  radio.checked = radio.value === state.mode;
-  radio.addEventListener('change', () => {
-    state.mode = radio.value as api.Mode;
-    applyTheme();
-    map.restyle(theme, state.mode);
-    replan();
-  });
+function clearTrip() {
+  const was = trip, wasPlan = plan;
+  pending?.abort();
+  clearTimeout(timer);
+  trip = { ...newTrip(), mode: trip.mode, miles: trip.miles, avoidBare: trip.avoidBare };
+  plan = null;
+  hidden = false;
+  results.setAttribute('aria-busy', 'false');
+  map?.closeCard();
+  map?.showTrip(trip, null);
+  history.replaceState(null, '', location.pathname);
+  welcome();
+  drawBar();
+  toast('Route cleared.', { label: 'Undo', run: () => { trip = was; plan = wasPlan; drawTrip(); void loadParking(trip.start!); if (plan) render(); else void find(); } });
 }
 
-function showMiles() {
+function setHidden(value: boolean) {
+  hidden = value;
+  map?.showTrip(trip, plan, { hidden });
+  drawBar();
+}
+
+/** A one-line summary of the route, for whenever the panel isn't showing it. */
+function drawBar() {
+  const bar = $('trip-bar'), route = plan?.routes[trip.route];
+  bar.hidden = !route || (showing === 'plan' && !hidden);
+  if (!route || !plan) return;
+  bar.replaceChildren(
+    el('button', { type: 'button', class: 'summary', click: () => openPanel('plan') }, el('strong', {}, routeTitle(plan.mode, route)), el('small', {}, hidden ? 'Hidden' : 'Show details')),
+    action(hidden ? 'view' : 'hide', hidden ? 'Show' : 'Hide', () => setHidden(!hidden)), action('close', 'Clear', clearTrip));
+}
+
+// The form -------------------------------------------------------------------------------------------
+
+const startName = () => trip.start?.label ?? (trip.start ? 'Chosen spot on the map' : '');
+
+/** Make the form match the trip. */
+function drawTrip() {
+  for (const radio of document.querySelectorAll<HTMLInputElement>('input[name=mode]')) radio.checked = radio.value === trip.mode;
+  place.value = startName();
+  $('place-hint').textContent = trip.start ? 'Drag the Start marker, or right-click the map, to move it.' : 'Search, click the map, or pick a suggestion below.';
+  if (!trip.start) $('parking').hidden = true;
+  slider.value = String(trip.miles);
   const text = `${slider.value} ${slider.value === '1' ? 'mile' : 'miles'}`;
   $('miles-out').textContent = text;
   slider.setAttribute('aria-valuetext', text);
-  slider.style.setProperty('--fill', `${((Number(slider.value) - 1) / 9) * 100}%`);
+  slider.style.setProperty('--fill', `${((trip.miles - 1) / 9) * 100}%`);
+  $<HTMLInputElement>('avoid-bare').checked = trip.avoidBare;
+
+  const row = (role: Exclude<Role, 'start'>, name: IconName, text: string, i: number) => el('li', {}, icon(name), el('span', {}, text),
+    el('button', { type: 'button', class: 'plain', 'aria-label': `Remove: ${text}`, click: () => removePoint(role, i) }, icon('close')));
+  const rows = [...trip.through.map((_, i) => row('through', 'through', `Pass through point ${i + 1}`, i)), ...(trip.end ? [row('end', 'flag', 'End somewhere else', 0)] : []),
+    ...trip.avoid.map((_, i) => row('avoid', 'avoid', `Avoid area ${i + 1}`, i))];
+  $('points').replaceChildren(...rows);
+  $('shape-note').textContent = rows.length ? `${rows.length} added` : trip.avoidBare ? 'Sidewalks only' : '';
+  $('shape-hint').textContent = rows.length ? 'Drag any marker to move it. Foray picks the shortest order.'
+    : 'Right-click the map, or press and hold, to pass through a place, end somewhere else or avoid an area.';
 }
-slider.value = String(state.miles);
-showMiles();
-slider.addEventListener('input', () => {
-  state.miles = Number(slider.value);
-  showMiles();
-  replan(300);
-});
-$('plan').addEventListener('submit', (e) => e.preventDefault());
+
+function removePoint(role: Role, i: number) {
+  map?.closeCard();
+  changeTrip(() => { if (role === 'end') trip.end = null; else if (role !== 'start') trip[role].splice(i, 1); });
+}
+
+for (const radio of document.querySelectorAll<HTMLInputElement>('input[name=mode]'))
+  radio.addEventListener('change', () => {
+    trip.mode = view.mode = radio.value as api.Mode;
+    showGroundFor(trip.mode);
+    applyView();
+    if (trip.start) changeTrip(() => {}, { fit: true }); else welcome();
+  });
+slider.addEventListener('input', () => changeTrip(() => { trip.miles = Number(slider.value); }, { delay: 300, fit: true }));
+$('avoid-bare').addEventListener('change', (e) => changeTrip(() => { trip.avoidBare = (e.target as HTMLInputElement).checked; }));
+$('plan-form').addEventListener('submit', (e) => e.preventDefault());
+
+function picking(on: boolean) {
+  $('pick').setAttribute('aria-pressed', String(on));
+  document.body.classList.toggle('picking', on);
+  if (on) { toast('Click the map where you want to start.'); if (phone.matches) closePanelForPicking(); }
+}
+function closePanelForPicking() { closePanel(); $('pick').setAttribute('aria-pressed', 'true'); document.body.classList.add('picking'); }
+const isPicking = () => document.body.classList.contains('picking');
+$('pick').addEventListener('click', () => picking(!isPicking()));
 
 $('locate').addEventListener('click', () => {
-  const fail = (text: string) => {
-    place.value = state.label ?? UNNAMED;
-    say(`${text} Search or tap the map instead.`);
-  };
+  const fail = (text: string) => { place.value = startName(); toast(`${text} Search or click the map instead.`); };
   if (!navigator.geolocation) return fail("This browser can't share your location.");
   place.value = 'Finding you…';
   navigator.geolocation.getCurrentPosition(
-    (at) => moveTo({ lat: at.coords.latitude, lon: at.coords.longitude }, 'My location'),
+    (at) => { place.value = startName(); setStart({ lat: at.coords.latitude, lon: at.coords.longitude }, 'My location'); },
     (error) => fail(error.code === error.PERMISSION_DENIED ? 'Location is turned off for this site.' : "Couldn't find your location."),
     { timeout: 10_000, maximumAge: 60_000 });
 });
+placeSearch(place, $('matches'), { pick: (p) => setStart(p, p.name), restore: startName });
 
-function say(text: string) {
-  document.querySelector('.start-message')?.remove();
-  const message = el('p', { class: 'start-message small', role: 'status' }, text);
-  place.closest('.field')!.append(message);
-  setTimeout(() => message.remove(), 8000);
+let parkingFor = 0;
+async function loadParking(p: api.Point) {
+  const mine = ++parkingFor, box = $('parking');
+  try {
+    const options = await api.parking(p);
+    if (mine !== parkingFor || !trip.start) return;
+    showParking($('parking-list'), options, (lot) => setStart(lot, lot.kind === 'street' ? `Near ${lot.name}` : lot.name));
+    box.hidden = false;
+  } catch { box.hidden = true; }
 }
 
-// Place search: a standard combobox -------------------------------------------------------------------
-const KIND: Record<string, string> = { park: 'Park or preserve', trail: 'Trail', town: 'Town', neighborhood: 'Neighborhood', sight: 'Sight' };
-let options: api.Place[] = [], active = -1, searching: AbortController | null = null, searchTimer = 0;
+// The search bar, chips and layers --------------------------------------------------------------------------
 
-place.value = state.label ?? UNNAMED;
-place.addEventListener('focus', () => place.select());
-place.addEventListener('blur', cancelSearch);
-place.addEventListener('input', () => {
-  clearTimeout(searchTimer);
-  searching?.abort();
-  if (place.value.trim().length < 2) return closeMatches();
-  searchTimer = window.setTimeout(() => void lookUp(place.value), 120);
+const searchBox = $<HTMLInputElement>('find');
+placeSearch(searchBox, $('find-matches'), { pick: (p) => {
+  $('find-clear').hidden = false;
+  map?.goTo(p, p.kind === 'town' || /national (park|forest|grassland)|wilderness/i.test(p.name ?? '') ? 11 : 14);
+  placeCard(p);
+} });
+searchBox.addEventListener('input', () => { $('find-clear').hidden = !searchBox.value; });
+$('find-clear').addEventListener('click', () => { searchBox.value = ''; $('find-clear').hidden = true; map?.closeCard(); searchBox.focus(); });
+$('search').addEventListener('submit', (e) => e.preventDefault());
+
+function setLayer(key: LayerKey, on: boolean, quiet = false) {
+  view.on[key] = on;
+  applyView();
+  if (quiet) return;
+  const needs: Partial<Record<LayerKey, number>> = { parking: 13, food: 14, restrooms: 13, mushrooms: 9, berries: 9 };
+  if (on && map && map.zoom < (needs[key] ?? 0)) toast(`Zoom in to see ${LAYERS[key][1].toLowerCase()}.`);
+}
+function drawChips() {
+  const focused = (document.activeElement as HTMLElement | null)?.dataset.chip;
+  $('chips').replaceChildren(...(Object.keys(LAYERS) as LayerKey[]).filter((k) => k !== 'trails').map((key) =>
+    el('button', { type: 'button', 'data-chip': key, 'aria-pressed': String(view.on[key]), click: () => setLayer(key, !view.on[key]) }, icon(LAYERS[key][0]), LAYERS[key][1])));
+  if (focused) document.querySelector<HTMLElement>(`[data-chip=${focused}]`)?.focus();
+}
+function drawLayers() {
+  const focused = document.activeElement?.id, dark = view.theme === 'dark';
+  const pick = (name: string, value: string, text: string, on: boolean, run: () => void) => el('label', {}, el('input', { type: 'radio', name, value, id: `${name}-${value}`, ...(on && { checked: '' }), change: run }), el('span', {}, text));
+  const check = (id: string, text: string, on: boolean, run: (v: boolean) => void) => el('label', { class: 'check' }, el('input', { type: 'checkbox', id, ...(on && { checked: '' }), change: (e) => run((e.target as HTMLInputElement).checked) }), text);
+  const strength = el('input', { type: 'range', id: 'strength', min: '0.2', max: '1', step: '0.1', value: String(view.strength), input: () => {
+    view.strength = Number(strength.value);
+    strength.style.setProperty('--fill', `${((view.strength - 0.2) / 0.8) * 100}%`);
+    localStorage.setItem('view', JSON.stringify(view));
+    map?.look({ ...view, on: { ...view.on } });
+  } });
+  strength.style.setProperty('--fill', `${((view.strength - 0.2) / 0.8) * 100}%`);
+  const key = (ground: 'mushrooms' | 'berries', best: string, fair: string) => view.on[ground] && el('li', { class: `${ground} ${view.fill}` }, el('b', {}, LAYERS[ground][1]),
+    el('span', {}, el('i'), best), !view.bestOnly && el('span', { class: 'fair' }, el('i'), fair));
+  const row = (name: string, ...items: HTMLElement[]) => el('fieldset', {}, el('legend', {}, name), el('div', { class: 'pair' }, ...items));
+  $('layers').replaceChildren(
+    el('h3', {}, 'On the map'), el('div', { class: 'layer-list' }, ...(Object.keys(LAYERS) as LayerKey[]).map((k) => check(`layer-${k}`, LAYERS[k][1], view.on[k], (v) => setLayer(k, v)))),
+    el('h3', {}, 'Highlighting'),
+    row('Style', pick('fill', 'shade', 'Shaded', view.fill === 'shade', () => { view.fill = 'shade'; applyView(); }), pick('fill', 'hatch', 'Hatched', view.fill === 'hatch', () => { view.fill = 'hatch'; applyView(); })),
+    el('label', { class: 'strength' }, 'Strength', strength),
+    check('best-only', 'Best ground only', view.bestOnly, (v) => { view.bestOnly = v; applyView(); }),
+    el('ul', { class: 'key' }, key('mushrooms', 'Woods near water', 'Drier woods'), key('berries', 'Wood edge with shrubs', 'Wood edge with grass')),
+    el('h3', {}, 'Appearance'),
+    row('Theme', pick('theme', 'light', 'Light', !dark, () => { view.theme = 'light'; applyView(); }), pick('theme', 'dark', 'Dark', dark, () => { view.theme = 'dark'; applyView(); })));
+  if (focused && $('layers').querySelector(`#${CSS.escape(focused)}`)) $(focused).focus();
+}
+function toggleLayers(open = $('layers').hidden) {
+  $('layers').hidden = !open;
+  $('layers-button').setAttribute('aria-expanded', String(open));
+}
+$('layers-button').addEventListener('click', () => toggleLayers());
+addEventListener('pointerdown', (e) => { if (!$('layers').hidden && !(e.target as HTMLElement).closest('.layers')) toggleLayers(false); });
+
+// Cards ---------------------------------------------------------------------------------------------
+
+/** What can be done with a place, trimmed to what makes sense there. */
+function placeActions(p: api.Point, label: string | null, kind = 'spot') {
+  const inside = covered(p), button = (name: IconName, text: string, run: () => void, main = false) => action(name, text, run, main ? { class: 'primary' } : {});
+  return el('div', { class: 'actions' },
+    inside && button('route', 'Start here', () => setStart(p, label), true),
+    inside && trip.start && trip.through.length < MOST_POINTS && button('through', 'Pass through', () => addPoint('through', p)),
+    button('pin', 'Save pin', () => newPin(p, label ?? '', kind)),
+    !inside && button('book', 'What grows here', () => whatGrows(p)));
+}
+
+function thingCard(t: Thing) {
+  const d = t.details, forage = t.kind === 'mushrooms' || t.kind === 'berries', kind = KIND_NAME[t.kind] ?? 'Place';
+  map?.card(t, el('div', {},
+    el('h3', {}, (forage ? null : t.name) ?? kind),
+    el('p', { class: 'kind' }, forage ? (t.name ? `In ${t.name}` : 'Public land') : t.name ? (d.category ?? kind) : ''),
+    d.note && el('p', {}, forage ? `${d.note}. Likely ground, not a confirmed find.` : d.note), d.address && el('p', {}, d.address),
+    (d.style || d.fee || d.access) && el('p', {}, [d.style, d.fee, d.access].filter(Boolean).join('. ')), contact(d),
+    ['coffee', 'food', 'treats', 'groceries'].includes(t.kind) && el('p', { class: 'hint' }, "The data has no opening hours, so check before you go."),
+    forage && el('p', {}, el('button', { type: 'button', class: 'link', click: () => whatGrows(t, t.kind as api.Species['group']) }, `See ${t.kind} of this region`)),
+    placeActions(t, t.name ?? (forage ? null : kind), { mushrooms: 'mushroom', berries: 'berry', camp: 'camp', parking: 'parking' }[t.kind] ?? 'spot')));
+}
+
+function placeCard(p: api.Place) {
+  const region = book.regions.find((r) => r.id === regionOf(states, p.lon, p.lat));
+  map?.card(p, el('div', {}, el('h3', {}, p.name ?? 'Place'), region && el('p', { class: 'kind' }, region.name),
+    !covered(p) && el('p', { class: 'hint' }, 'Routes only cover Omaha so far, but the map and guide work here.'), placeActions(p, p.name)), 4);
+}
+
+function pinCard(pin: api.Pin) {
+  map?.card(pin, el('div', {}, el('h3', {}, pin.name), pin.note && el('p', { class: 'pin-note' }, pin.note),
+    el('div', { class: 'actions' }, covered(pin) && action('route', 'Start here', () => setStart(pin, pin.name), { class: 'primary' }),
+      covered(pin) && trip.start && trip.through.length < MOST_POINTS && action('through', 'Pass through', () => addPoint('through', pin)),
+      action('edit', 'Edit', () => { const close = map!.card(pin, pinForm(pin, async (f) => { await pins.change(pin.id, f); close(); }, () => close()), 44); }),
+      action('close', 'Remove', () => { map?.closeCard(); void pins.remove(pin); }))), 44);
+}
+
+function newPin(p: api.Point, name = '', kind = 'spot') {
+  const close = map!.card(p, pinForm({ lat: p.lat, lon: p.lon, name, note: '', kind }, async (f) => { await pins.add(f); close(); }, () => close()), 6);
+}
+
+function tripPointCard(role: Role, i: number) {
+  const p = role === 'end' ? trip.end! : role === 'start' ? trip.start! : trip[role][i];
+  const title = { start: 'Start', through: `Pass-through point ${i + 1}`, end: 'End point', avoid: 'Area to avoid' }[role];
+  map?.card(p, el('div', {}, el('h3', {}, title), el('p', { class: 'hint' }, 'Drag it to move it.'), el('div', { class: 'actions' }, action('close', 'Remove', () => removePoint(role, i)))));
+}
+
+// Clicks and right-clicks ----------------------------------------------------------------------------------
+
+function clicked(p: api.Point, thing: Thing | null, region: string | null) {
+  if (isPicking()) return setStart(p, null);
+  if (thing) return thingCard(thing);
+  if (region) return showGuide(region);
+  // With the planner open and no start yet, a click sets one. After that, clicks leave the route alone.
+  if (showing === 'plan' && !trip.start && covered(p)) return setStart(p, null);
+  map?.closeCard();
+}
+
+function addPoint(role: 'through' | 'avoid' | 'end', p: api.Point) {
+  const { lat, lon } = p;
+  map?.closeCard();
+  openPanel('plan', false);
+  $<HTMLDetailsElement>('shape').open = true;
+  changeTrip(() => { if (role === 'end') trip.end = { lat, lon }; else trip[role].push({ lat, lon }); });
+}
+
+function rightClicked(p: api.Point, at: { x: number; y: number }) {
+  map?.closeCard();
+  const inside = covered(p), full = (points: api.Point[]) => points.length >= MOST_POINTS, needsStart = inside && !trip.start;
+  openMenu(at, `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`, [
+    [{ icon: 'route', text: trip.start ? 'Move the start here' : 'Start a route here', run: () => setStart(p, null), off: !inside },
+      !!trip.start && { icon: 'through', text: 'Pass through here', run: () => addPoint('through', p), off: !inside || full(trip.through) },
+      !!trip.start && { icon: 'flag', text: 'End here', run: () => addPoint('end', p), off: !inside },
+      !!trip.start && { icon: 'avoid', text: 'Avoid this area', run: () => addPoint('avoid', p), off: !inside || full(trip.avoid) }],
+    [{ icon: 'pin', text: 'Save a pin', run: () => newPin(p) },
+      { icon: 'parking', text: 'Find parking near here', run: () => void parkingCard(p), off: !inside },
+      { icon: 'book', text: 'What grows here?', run: () => whatGrows(p) }],
+    [{ icon: 'copy', text: 'Copy coordinates', run: () => void navigator.clipboard.writeText(`${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`).then(() => toast('Coordinates copied.'), () => toast("Couldn't copy the coordinates.")) },
+      !!trip.start && { icon: 'close', text: 'Clear route', run: clearTrip }],
+  ], !inside ? 'Routes and parking only cover Omaha so far.' : needsStart ? 'Start a route to add stops, an end or areas to avoid.' : undefined);
+}
+
+async function parkingCard(p: api.Point) {
+  const body = el('div', { class: 'parking-options' }, el('p', { class: 'hint' }, 'Looking…'));
+  map?.card(p, el('div', {}, el('h3', {}, 'Parking near here'), el('p', { class: 'hint' }, 'Choose one to start your route there.'), body), 4);
+  try { showParking(body, await api.parking(p), (lot) => setStart(lot, lot.kind === 'street' ? `Near ${lot.name}` : lot.name)); }
+  catch (error) { body.replaceChildren(el('p', {}, (error as Error).message)); }
+}
+
+function showGuide(region: string | null, group?: api.Species['group']) {
+  openPanel('guide');
+  guide.show(region, group);
+}
+function whatGrows(p: api.Point, group?: api.Species['group']) {
+  const region = regionOf(states, p.lon, p.lat);
+  if (!region) return toast("The guide covers the United States, and that spot is outside it.");
+  map?.closeCard();
+  showGuide(region, group);
+}
+
+const VIEWS: Record<string, [[number, number], [number, number]]> = { alaska: [[-168, 54], [-130, 71]], hawaii: [[-160.5, 18.8], [-154.6, 22.4]] };
+function seeRegion(id: string) {
+  const box: [[number, number], [number, number]] = [[180, 90], [-180, -90]];
+  const visit = (c: unknown): void => {
+    if (typeof (c as number[])[0] !== 'number') return (c as unknown[]).forEach(visit);
+    const [x, y] = c as number[];
+    box[0] = [Math.min(box[0][0], x), Math.min(box[0][1], y)];
+    box[1] = [Math.max(box[1][0], x), Math.max(box[1][1], y)];
+  };
+  for (const f of states.features) if (f.properties?.region === id) visit((f.geometry as GeoJSON.Polygon).coordinates);
+  map?.fitTo(VIEWS[id] ?? box, 7);
+}
+
+new ResizeObserver(() => map?.resize()).observe($('map'));
+addEventListener('resize', closeMenu);
+drawTrip();
+begin().catch((error) => {
+  console.warn(error);
+  document.body.append(el('div', { class: 'broken', role: 'alert' }, el('h2', {}, "Foray can't load right now"),
+    el('p', {}, error instanceof api.Problem ? error.message : "Your browser may not support the map, or the connection dropped."), el('button', { type: 'button', class: 'primary', click: () => location.reload() }, 'Try again')));
 });
-place.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') return cancelSearch();
-  if (matches.hidden || !options.length) return;
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    e.preventDefault();
-    active = (active + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
-    markActive();
-  } else if (e.key === 'Enter') {
-    e.preventDefault();
-    choose(active);
-  }
-});
-
-async function lookUp(text: string) {
-  const mine = (searching = new AbortController());
-  try { options = await api.search(text, mine.signal); } catch { return; }
-  active = options.length ? 0 : -1;
-  matches.replaceChildren(...(options.length
-    ? options.map((p, i) => el('li', { role: 'option', id: `match-${i}`, pointerdown: (e) => { e.preventDefault(); choose(i); } },
-      el('span', {}, p.name ?? ''), el('small', {}, KIND[p.kind] ?? '')))
-    : [el('li', { class: 'none' }, 'No match. Foray knows parks, trails, towns and sights, not street addresses.')]));
-  matches.hidden = false;
-  place.setAttribute('aria-expanded', 'true');
-  markActive();
-}
-
-function markActive() {
-  [...matches.children].forEach((li, i) => li.setAttribute('aria-selected', String(i === active)));
-  if (active >= 0) place.setAttribute('aria-activedescendant', `match-${active}`);
-}
-
-function choose(i: number) {
-  const p = options[i];
-  if (!p) return;
-  moveTo(p, p.name);
-  place.blur();
-}
-
-function cancelSearch() {
-  closeMatches();
-  place.value = state.label ?? UNNAMED;
-}
-
-function closeMatches() {
-  clearTimeout(searchTimer);
-  searching?.abort();
-  matches.hidden = true;
-  options = [];
-  place.setAttribute('aria-expanded', 'false');
-  place.removeAttribute('aria-activedescendant');
-}
-
-// On phones the panel slides down to show more map ------------------------------------------------------
-function setSheet(open: boolean) {
-  sheet.classList.toggle('low', !open);
-  handle.setAttribute('aria-expanded', String(open));
-  handle.firstElementChild!.textContent = open ? 'Show more map' : 'Show the plan';
-}
-let dragFrom = 0, dragged = false;
-handle.addEventListener('pointerdown', (e) => {
-  dragFrom = e.clientY;
-  dragged = false;
-  handle.setPointerCapture(e.pointerId);
-});
-handle.addEventListener('pointerup', (e) => {
-  const moved = e.clientY - dragFrom;
-  dragged = Math.abs(moved) > 24;
-  if (dragged) setSheet(moved < 0);
-});
-handle.addEventListener('click', () => {
-  if (!dragged) setSheet(sheet.classList.contains('low'));
-  dragged = false;
-});
-new ResizeObserver(() => map.resize()).observe($('map'));
-
-fetch('/api/meta').then((r) => r.json()).then((m) => {
-  $('how').textContent = `Foray covers ${m.area}, with ${Math.round(m.kilometers / 1.609).toLocaleString()} miles of walkable ways and ${m.sights} sights from Overture's ${m.release.slice(0, 10)} release.`;
-}).catch(() => {});
-void find();

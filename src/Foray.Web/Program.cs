@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Foray.Core;
 using Foray.Web;
+using Foray.Web.Accounts;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.StaticFiles;
@@ -17,6 +18,14 @@ var graph = Graph.Load(Path.Combine(data, "graph.bin"));
 var places = Places.Load(Path.Combine(data, "places.json"));
 var meta = JsonSerializer.Deserialize<Meta>(File.ReadAllText(Path.Combine(data, "meta.json")), JsonSerializerOptions.Web)!;
 
+var national = new National(Path.Combine(data, "us.json"));
+byte[] guide = File.ReadAllBytes(Path.Combine(data, "guide.json"));
+
+// Accounts and pins are the only things Foray writes. In the container they live on a volume.
+builder.AddAccounts();
+builder.Services.AddSingleton(national).AddSingleton(new ParkingFinder(graph, places));
+builder.Services.AddHttpClient();
+builder.Services.AddSingleton<TileRelease>().AddHostedService(s => s.GetRequiredService<TileRelease>());
 builder.Services.AddSingleton(graph).AddSingleton(places).AddSingleton(meta);
 builder.Services.AddSingleton(new LoopFinder(graph)).AddSingleton<Describer>().AddSingleton<Planner>();
 builder.Services.AddSingleton<IMemoryCache>(_ => new MemoryCache(new MemoryCacheOptions { SizeLimit = 2000 }));
@@ -41,11 +50,16 @@ builder.Services.AddRateLimiter(o =>
     o.OnRejected = async (c, cancel) =>
     {
         c.HttpContext.Response.Headers.RetryAfter = "30";
-        await c.HttpContext.Response.WriteAsJsonAsync(new { code = "busy", detail = "That's a lot of routes at once. Try again in half a minute." }, cancel);
+        await c.HttpContext.Response.WriteAsJsonAsync(new { code = "busy", detail = "That's a lot of requests at once. Try again in half a minute." }, cancel);
     };
     o.AddPolicy("loops", http => RateLimitPartition.GetSlidingWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new SlidingWindowRateLimiterOptions { PermitLimit = perMinute, Window = TimeSpan.FromMinutes(1), SegmentsPerWindow = 6 }));
+    // Hashing a password is deliberately slow, so guesses and sign-ups are limited harder.
+    void Fixed(string name, int permits) => o.AddPolicy(name, http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = TimeSpan.FromMinutes(1) }));
+    Fixed("auth", builder.Configuration.GetValue("SignInsPerMinute", 10));
+    Fixed("pins", 120);
 });
 
 var app = builder.Build();
@@ -60,10 +74,11 @@ app.Use((http, next) =>
     h["Permissions-Policy"] = "geolocation=(self), camera=(), microphone=()";
     // MapLibre runs its worker from a blob and sets inline styles on map elements.
     h.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; " +
-        "connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
+        $"connect-src 'self' {TileRelease.Host}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
     return next();
 });
 app.UseResponseCompression();
+app.UseAuthentication();
 app.UseRateLimiter();
 
 app.UseDefaultFiles();
@@ -85,8 +100,15 @@ app.UseStaticFiles(new StaticFileOptions
 });
 
 app.MapGet("/healthz", () => Results.Text("ok"));
-app.MapGet("/api/meta", () => meta);
+app.MapGet("/api/meta", (TileRelease tiles) => new { meta.Release, meta.Area, meta.Bounds, meta.Kilometers, meta.Sights, Tiles = tiles.Url });
+app.MapGet("/api/states", (HttpContext http) => Cached(http, Results.Text(national.States, "application/json")));
+app.MapGet("/api/guide", (HttpContext http) => Cached(http, Results.Bytes(guide, "application/json")));
+app.MapAccounts();
 app.MapGet("/api/search", (string? q, Planner planner) => planner.Search(q is { Length: > 80 } ? q[..80] : q ?? ""));
+
+// Where to park near a point. A POST for the same reason as GPX below.
+app.MapPost("/api/parking", (GeoPoint at, ParkingFinder parking) =>
+    double.IsFinite(at.Lat) && double.IsFinite(at.Lon) ? Results.Ok(parking.Near(at)) : Results.BadRequest());
 
 app.MapPost("/api/loops", async (LoopRequest request, Planner planner, CancellationToken cancel) =>
 {
@@ -112,7 +134,14 @@ app.MapPost("/api/gpx", async (LoopRequest request, int? route, Planner planner,
 }).RequireRateLimiting("loops");
 
 app.MapFallback("/api/{**rest}", () => Results.NotFound());
+await app.PrepareAccounts();
 app.Run();
+
+static IResult Cached(HttpContext http, IResult result)
+{
+    http.Response.Headers.CacheControl = "public, max-age=3600";
+    return result;
+}
 
 static IResult Sorry(CannotPlan e) => Results.Problem(e.Message, statusCode: StatusCodes.Status422UnprocessableEntity,
     title: "No route from there", extensions: new Dictionary<string, object?> { ["code"] = e.Code, ["suggestions"] = e.Suggestions });

@@ -1,3 +1,6 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
 // Runs against the built app: npm run build, then npm run e2e.
@@ -13,7 +16,7 @@ export default defineConfig({
     { name: 'phone', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    command: 'dotnet run -c Release --project .. --no-launch-profile --urls http://localhost:5212 -- --LoopsPerMinute=1000',
+    command: `dotnet run -c Release --project .. --no-launch-profile --urls http://localhost:5212 -- --LoopsPerMinute=1000 --SignInsPerMinute=1000 --StatePath="${mkdtempSync(join(tmpdir(), 'foray-e2e-'))}"`,
     url: 'http://localhost:5212/healthz', timeout: 90_000, reuseExistingServer: false,
   },
 });

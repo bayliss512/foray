@@ -46,5 +46,6 @@ jobs:
         run: |
           docker run -d --name foray --read-only --tmpfs /tmp --cap-drop ALL -p 8082:8080 foray-web
           for i in $(seq 1 20); do curl -fsS localhost:8082/healthz && break || sleep 1; done
-          curl -fsS localhost:8082/ | grep -q '<h1>Foray</h1>'
+          curl -fsS localhost:8082/ | grep -q '>Foray</h1>'
           curl -fsS -H 'content-type: application/json' -d '{"lat":41.2187,"lon":-96.1655,"miles":4,"mode":"berries"}' localhost:8082/api/loops | grep -q '"isLoop":true'
+          curl -fsS -H 'content-type: application/json' -d '{"lat":41.2,"lon":-96,"name":"Test","note":"","kind":"spot"}' localhost:8082/api/pins | grep -q '"name":"Test"'

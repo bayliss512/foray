@@ -1,159 +1,275 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const shots = '../../../docs/screenshots';
+const ZORINSKY = '/?at=41.2187,-96.1655&mi=4&find=berries&from=Zorinsky+Lake+Park';
 
 /** Fail on any console error or uncaught exception, whatever else the test checks. */
 test.beforeEach(async ({ page }) => {
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|tiles\.overturemaps\.org/.test(m.text())) problems.push(m.text()); });
   (page as Page & { problems?: string[] }).problems = problems;
 });
 test.afterEach(async ({ page }) => expect((page as Page & { problems?: string[] }).problems).toEqual([]));
 
-const heading = (page: Page) => page.locator('#results h2');
-const settled = (page: Page) => expect(page.locator('#results')).toHaveAttribute('aria-busy', 'false');
-const draw = (page: Page) => page.waitForTimeout(3500);
+const heading = (page: Page) => page.locator('#results h3').first();
+const tab = (page: Page, name: string) => page.locator(`[data-panel=${name}]`);
+const draw = (page: Page) => page.waitForTimeout(4000);
+async function open(page: Page, url = '/') {
+  await page.goto(url);
+  await expect(page.locator('#map')).toHaveAttribute('data-ready', 'true');
+}
+async function openRoute(page: Page, url = ZORINSKY) {
+  await open(page, url);
+  await expect(heading(page)).toHaveText(/mi (berry|mushroom|scenic) /);
+}
+/** A point on the map that no panel, bar or button covers. */
+async function clear(page: Page, dx = 0, dy = 0) {
+  const phone = page.viewportSize()!.width < 800;
+  return phone ? { x: 200 + dx, y: 260 + dy } : { x: 880 + dx, y: 420 + dy };
+}
+async function menu(page: Page, item: string, dx = 0, dy = 0) {
+  const { x, y } = await clear(page, dx, dy);
+  await page.mouse.click(x, y, { button: 'right' });
+  await page.getByRole('menuitem', { name: item }).click();
+}
 
-test('opens on a finished example loop', async ({ page }, info) => {
-  await page.goto('/');
-  await expect(heading(page)).toHaveText(/mi berry loop/);
-  await expect(page.locator('.spots li').first()).toBeVisible();
-  await expect(page.getByText('Never eat anything')).toBeAttached();
-  await expect(page.getByText('Check the land manager')).toBeAttached();
+test('opens quietly: a map, no panel and no route', async ({ page }, info) => {
+  await open(page);
+  await expect(page.locator('#panel')).toBeHidden();
+  await expect(page.locator('#trip-bar')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Mushrooms' })).toHaveAttribute('aria-pressed', 'true');
   await draw(page);
-  await page.screenshot({ path: `${shots}/${info.project.name}-berries.png` });
+  await page.screenshot({ path: `${shots}/${info.project.name}-map.png` });
 });
 
-test('changes mode, distance and route', async ({ page }) => {
-  await page.goto('/');
-  await settled(page);
-  await page.getByRole('radio', { name: 'Mushrooms' }).check();
+test('a suggested start leads to a route, with the details folded away', async ({ page }, info) => {
+  await open(page);
+  await tab(page, 'plan').click();
+  await page.getByRole('button', { name: 'Fontenelle Forest' }).click();
+  await expect(heading(page)).toHaveText(/mi mushroom loop/);
+  await expect(page.locator('#results').getByText('never eat anything')).toBeVisible();
+  for (const section of await page.locator('#results .more').all()) await expect(section).not.toHaveAttribute('open');
+  await draw(page);
+  await page.screenshot({ path: `${shots}/${info.project.name}-route.png` });
+  await page.locator('.spots summary').click();
+  await page.locator('.spots li button').nth(1).click();
+  await expect(page.locator('.spot-pin.active')).toHaveText('2');
+});
+
+test('changes what to look for, distance and route', async ({ page }) => {
+  await openRoute(page);
+  await page.getByRole('radio', { name: 'Mushrooms' }).check({ force: true });
   await expect(heading(page)).toHaveText(/mushroom/);
   await page.getByRole('slider', { name: 'Distance' }).fill('6');
   await expect(heading(page)).toHaveText(/^(5\.[4-9]|6\.[0-6]) mi/);
   await page.getByRole('button', { name: /Option 2/ }).click();
   await expect(page.getByRole('button', { name: /Option 2/ })).toHaveAttribute('aria-pressed', 'true');
   expect(page.url()).toContain('route=2');
-  await page.getByRole('radio', { name: 'Scenic' }).check();
-  await expect(heading(page)).toHaveText(/scenic/);
-  await expect(page.locator('.cautions')).toHaveCount(0);
 });
 
-test('the Start label leaves numbered spots readable', async ({ page }) => {
-  await page.goto('/');
-  await settled(page);
-  await page.getByRole('radio', { name: 'Scenic' }).check();
-  await expect(heading(page)).toHaveText(/scenic/);
+test('a click never moves a start that is already set', async ({ page }) => {
+  await openRoute(page);
+  await page.locator('#panel-close').click();
   await draw(page);
-  const label = (await page.locator('.pin span').boundingBox())!;
-  for (const spot of await page.locator('.spot-pin').all()) {
-    const b = (await spot.boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2;
-    expect(x > label.x && x < label.x + label.width && y > label.y && y < label.y + label.height).toBe(false);
-  }
+  const before = page.url(), { x, y } = await clear(page);
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(800);
+  expect(page.url()).toBe(before);
 });
 
-test('searches by keyboard and shares the result', async ({ page }) => {
-  await page.goto('/');
-  await settled(page);
-  const box = page.getByRole('combobox', { name: 'Start from' });
-  await box.fill('fontenelle fo');
-  await expect(page.getByRole('option').first()).toContainText('Fontenelle Forest');
+test('the route can be hidden, shown, cleared and brought back', async ({ page }) => {
+  await openRoute(page);
+  await page.locator('#panel-close').click();
+  const bar = page.locator('#trip-bar');
+  await bar.getByRole('button', { name: 'Hide' }).click();
+  await expect(page.locator('.spot-pin')).toHaveCount(0);
+  await bar.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(page.locator('.spot-pin').first()).toBeVisible();
+  await bar.getByRole('button', { name: 'Clear' }).click();
+  await expect(bar).toBeHidden();
+  await expect(page.locator('.start-pin')).toHaveCount(0);
+  expect(new URL(page.url()).search).toBe('');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.start-pin')).toHaveCount(1);
+});
+
+test('right-click starts and shapes a route', async ({ page }) => {
+  await openRoute(page);
+  await page.locator('#panel-close').click();
+  await draw(page);
+  await menu(page, 'Pass through here');
+  await expect(page).toHaveURL(/via=/);
+  await expect(page.locator('#points li')).toHaveCount(1);
+  await expect(page.locator('.trip-point.through')).toHaveCount(1);
+  await page.locator('#panel-close').click();
+  await menu(page, 'Avoid this area', 40, -60);
+  await expect(page).toHaveURL(/avoid=/);
+  await page.getByRole('button', { name: 'Remove: Pass through point 1' }).click();
+  await expect(page).not.toHaveURL(/via=/);
+  const before = page.url();
+  await page.locator('#panel-close').click();
+  await menu(page, 'Move the start here', -30, 20);
+  await expect(page).not.toHaveURL(before);
+  await expect(page.getByRole('combobox', { name: 'Start' })).toHaveValue('Chosen spot on the map');
+});
+
+test('the menu works from the keyboard', async ({ page }) => {
+  await open(page);
+  await page.locator('.maplibregl-canvas').focus();
+  await page.keyboard.press('Shift+F10');
+  await expect(page.getByRole('menuitem', { name: 'Start a route here' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Save a pin' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+});
+
+test('suggests somewhere to park', async ({ page }) => {
+  await openRoute(page);
+  await tab(page, 'plan').click();
+  await tab(page, 'plan').click();
+  await page.getByRole('combobox', { name: 'Start' }).fill('zorinsky');
+  await page.getByRole('option').first().click();
+  await page.locator('#parking summary').click();
+  await expect(page.locator('#parking-list li').first()).toBeVisible();
+  await page.locator('#parking-list button').first().click();
+  await expect(page.getByRole('combobox', { name: 'Start' })).not.toHaveValue('Zorinsky Lake Park');
+});
+
+test('saves pins for this browser, then to an account', async ({ page }, info) => {
+  await open(page);
+  await draw(page);
+  await menu(page, 'Save a pin');
+  await page.getByRole('textbox', { name: 'Name' }).fill('Oak ridge');
+  await page.getByRole('button', { name: 'Save pin' }).click();
+  await expect(page.locator('.my-pin')).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('.my-pin')).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Create an account' }).click();
+  await page.getByLabel('Username').fill(`walker-${info.project.name}`);
+  await page.getByLabel('Password', { exact: false }).first().fill('only-for-tests-1');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.locator('#account')).toHaveAttribute('aria-label', `Account: walker-${info.project.name}`);
+  await expect(page.locator('.my-pin')).toHaveCount(1);
+
+  await tab(page, 'pins').click();
+  await page.getByRole('button', { name: 'Remove Oak ridge' }).click();
+  await expect(page.locator('.my-pin')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.my-pin')).toHaveCount(1);
+  await page.locator('#account').click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.locator('.my-pin')).toHaveCount(0);
+});
+
+test('the guide follows the region and the season', async ({ page }, info) => {
+  await open(page);
+  await tab(page, 'guide').click();
+  const region = page.getByRole('combobox', { name: 'Region' });
+  await expect(region).toHaveValue('plains');
+  await expect(page.getByText('not enough to identify anything')).toBeVisible();
+  const all = await page.locator('.species > li').count();
+  await page.getByRole('checkbox', { name: /in season/ }).check();
+  expect(await page.locator('.species > li').count()).toBeLessThan(all);
+  await page.getByRole('checkbox', { name: /in season/ }).uncheck();
+  await region.selectOption('northwest');
+  await page.getByText('Chanterelles', { exact: true }).click();
+  await expect(page.locator('.species details[open] dd').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Berries' }).last().click();
+  await expect(page.getByText('Salmonberry', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Mushrooms' }).last().click();
+  await page.screenshot({ path: `${shots}/${info.project.name}-guide.png` });
+});
+
+test('layers switch on and off and are remembered', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Berries' }).click();
+  await page.getByRole('button', { name: 'Layers' }).click();
+  await expect(page.getByRole('checkbox', { name: 'Berries' })).toBeChecked();
+  await page.getByRole('radio', { name: 'Hatched' }).check({ force: true });
+  await page.getByRole('checkbox', { name: 'Best ground only' }).check();
+  await page.getByRole('radio', { name: 'Dark' }).check({ force: true });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.getByRole('button', { name: 'Berries' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('searches the whole country, and says where routes stop', async ({ page }) => {
+  await open(page);
+  const box = page.getByRole('combobox', { name: 'Search the map' });
+  await box.fill('asheville');
+  await expect(page.getByRole('option').first()).toContainText('Asheville, NC');
   await box.press('Enter');
-  await expect(page.locator('.through')).toContainText('Fontenelle Forest');
+  await expect(page.locator('.card')).toContainText('Routes only cover Omaha so far');
+  await page.locator('.card').getByRole('button', { name: 'What grows here' }).click();
+  await expect(page.getByRole('combobox', { name: 'Region' })).toHaveValue('southeast');
+});
+
+test('shares a route by link', async ({ page }) => {
+  await openRoute(page, `${ZORINSKY}&via=41.2166,-96.1755`);
   const before = await heading(page).textContent();
   await page.goto(page.url());
   await expect(heading(page)).toHaveText(before!);
-  await expect(box).toHaveValue('Fontenelle Forest');
-  await box.fill('zzzz');
-  await expect(page.getByText('No match.')).toBeVisible();
-  await box.press('Escape');
-  await expect(box).toHaveValue('Fontenelle Forest');
-});
-
-test('starts from a tap on the map', async ({ page }) => {
-  await page.goto('/');
-  await settled(page);
-  await draw(page);
-  const map = (await page.locator('#map').boundingBox())!;
-  const answer = page.waitForResponse('**/api/loops');
-  await page.mouse.click(map.x + map.width * 0.3, map.y + map.height * 0.25);
-  await answer;
-  await settled(page);
-  await expect(page.getByRole('combobox')).toHaveValue('Chosen spot on the map');
-});
-
-test('picks spots from the list and the map', async ({ page }) => {
-  await page.goto('/');
-  await settled(page);
-  await page.locator('.spots li button').nth(1).click();
-  await expect(page.locator('.spots li').nth(1)).toHaveClass(/active/);
-  await expect(page.locator('.spot-pin.active')).toHaveText('2');
+  await expect(page.getByRole('combobox', { name: 'Start' })).toHaveValue('Zorinsky Lake Park');
 });
 
 test('downloads a GPX file', async ({ page }) => {
-  await page.goto('/');
-  await settled(page);
+  await openRoute(page);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download GPX' }).click();
   expect((await download).suggestedFilename()).toBe('foray-berries-4mi.gpx');
 });
 
-test('explains itself when there is no route', async ({ page }) => {
-  await page.goto('/?at=40.81,-96.70&mi=4&find=scenic');
-  await expect(heading(page)).toHaveText('Off the edge of the map');
-  await page.locator('.suggestions button').first().click();
-  await expect(heading(page)).toHaveText(/scenic loop/);
-});
-
 test('admits when there is nothing to forage', async ({ page }) => {
-  await page.goto('/?at=41.2587,-95.9378&mi=2&find=mushrooms');
+  await open(page, '/?at=41.2587,-95.9378&mi=2&find=mushrooms');
   await expect(page.locator('.note')).toContainText('on public land');
   await expect(page.locator('.suggestions button')).toHaveCount(3);
 });
 
+test('explains a link to somewhere routes do not reach', async ({ page }) => {
+  await open(page, '/?at=40.81,-96.70&mi=4&find=scenic');
+  await expect(heading(page)).toHaveText('Routes only cover Omaha so far');
+  await page.locator('.suggestions button').first().click();
+  await expect(heading(page)).toHaveText(/scenic loop/);
+});
+
 test('recovers when the server is unreachable', async ({ page }) => {
   await page.route('**/api/loops', (r) => r.abort());
-  await page.goto('/');
+  await open(page, ZORINSKY);
   await expect(heading(page)).toHaveText("Can't connect");
   await page.unroute('**/api/loops');
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(heading(page)).toHaveText(/berry loop/);
 });
 
-test('handles location being turned off', async ({ page, context }) => {
-  await context.clearPermissions();
-  await page.goto('/');
-  await settled(page);
-  await page.getByRole('button', { name: 'Start from my location' }).click();
-  await expect(page.locator('.start-message')).toContainText('Search or tap the map instead.', { timeout: 15_000 });
+test('keeps working when the national map detail is unreachable', async ({ page }) => {
+  await page.route('https://tiles.overturemaps.org/**', (r) => r.abort());
+  await open(page);
+  await page.getByRole('combobox', { name: 'Search the map' }).fill('asheville');
+  await page.getByRole('option').first().click();
+  await expect(page.locator('#toast')).toContainText("isn't loading right now");
+  await page.keyboard.press('Escape');
+  await tab(page, 'plan').click();
+  await page.getByRole('button', { name: 'Zorinsky Lake Park' }).click();
+  await expect(heading(page)).toHaveText(/mushroom/);
 });
 
-test('looks right in the other mode and theme', async ({ page }, info) => {
-  await page.goto('/?at=41.1828,-95.8960&mi=4&find=mushrooms&from=Fontenelle+Forest');
-  await settled(page);
-  await draw(page);
-  await page.screenshot({ path: `${shots}/${info.project.name}-mushrooms.png` });
-  await page.getByRole('button', { name: 'Switch to dark theme' }).click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await draw(page);
-  await page.screenshot({ path: `${shots}/${info.project.name}-dark.png` });
+test('handles location being turned off', async ({ page, context }) => {
+  await context.clearPermissions();
+  await open(page);
+  await tab(page, 'plan').click();
+  await page.getByRole('button', { name: 'Start from my location' }).click();
+  await expect(page.locator('#toast')).toContainText('Search or click the map instead.');
 });
 
 test('never scrolls sideways', async ({ page }) => {
-  await page.goto('/');
-  await settled(page);
-  const spill = await page.evaluate(() => [document.documentElement, document.querySelector('#sheet-body')!].map((n) => n.scrollWidth - n.clientWidth));
-  expect(spill).toEqual([0, 0]);
-});
-
-test('the phone panel slides away and back', async ({ page }, info) => {
-  test.skip(info.project.name !== 'phone');
-  await page.goto('/');
-  await settled(page);
-  const tall = (await page.locator('#map').boundingBox())!.height;
-  await page.getByRole('button', { name: 'Show more map' }).click();
-  await expect.poll(async () => (await page.locator('#map').boundingBox())!.height).toBeGreaterThan(tall + 200);
-  await page.getByRole('button', { name: 'Show the plan' }).click();
-  await expect.poll(async () => (await page.locator('#map').boundingBox())!.height).toBe(tall);
+  await openRoute(page);
+  for (const name of ['plan', 'guide', 'pins', 'about']) {
+    if ((await tab(page, name).getAttribute('aria-expanded')) !== 'true') await tab(page, name).click();
+    expect(await page.evaluate(() => [document.documentElement, document.querySelector('#sheet')!].map((n) => n.scrollWidth - n.clientWidth)), name).toEqual([0, 0]);
+  }
 });

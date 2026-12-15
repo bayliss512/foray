@@ -19,6 +19,7 @@ from shapely.ops import substring
 from access import denied_ranges, is_closed
 from download import RELEASE
 from layers import ELIGIBLE, UTM, Index, county, geoms, rows
+from places import camps, parking, stops
 from score import MIN_CONFIDENCE, WEIGHTS, Scorer, sights
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
@@ -167,7 +168,8 @@ def place_lists(area, node_xy, node_tree, edges, scores, length, owner_park, par
                 add(name, "trail", at)
 
     for shape, name, subtype in rows("division_area", "subtype IN ('neighborhood','macrohood','locality')", "names.primary, subtype"):
-        if name and area.intersects(shape.representative_point()):
+        # Overture files voting precincts as localities too. Nobody searches for those.
+        if name and not name.endswith("Precinct") and area.intersects(shape.representative_point()):
             at = start_near(shape.centroid, 1500)
             if at is not None:
                 add(name, "town" if subtype == "locality" else "neighborhood", at)
@@ -180,14 +182,8 @@ def place_lists(area, node_xy, node_tree, edges, scores, length, owner_park, par
             if at is not None:
                 add(name, "sight", at)
 
-    stops = []
-    for point, kind in rows("infrastructure", "class IN ('toilets','drinking_water')", "class"):
-        if area.contains(point.centroid):
-            stops.append(entry(None, kind, (point.centroid.x, point.centroid.y)))
-    for point, name in rows("place", f"""taxonomy.primary = 'coffee_shop' AND confidence >= 0.9
-            AND coalesce(operating_status,'open') = 'open' AND names.primary IS NOT NULL""", "names.primary"):
-        if area.contains(point):
-            stops.append(entry(name, "coffee", (point.x, point.y)))
+    def listed(items):
+        return [entry(i["name"], i["kind"], (i["at"].x, i["at"].y), details=i["details"]) for i in items if area.contains(i["at"])]
 
     # The best places to begin each kind of outing, offered when a start has nothing nearby.
     starts, by_name = {}, {s["name"]: s for s in search if s["kind"] == "park"}
@@ -197,7 +193,8 @@ def place_lists(area, node_xy, node_tree, edges, scores, length, owner_park, par
             if park != NOTHING:
                 worth[park_names[park]] += value
         starts[mode] = [dict(by_name[n], value=round(v)) for n, v in worth.most_common(30) if n in by_name][:12]
-    return dict(search=search, sights=sight_list, stops=stops, websites=websites, starts=starts)
+    return dict(search=search, sights=sight_list, stops=listed(stops()), parking=listed(parking()), camps=listed(camps()),
+                websites=websites, starts=starts)
 
 
 def main():
@@ -235,7 +232,8 @@ def main():
     water_kind = np.array([kinds.index(scorer.water.labels[i][1]) if i >= 0 else 0 for i in water_i])
     street = np.array([number.get(e["name"], NOTHING) for e in edges])
     flags = ((mean(facts["wood_close"]) >= 0.5) * 1 + (mean(facts["wood_near"] & facts["open_near"]) >= 0.5) * 2
-             + (mean(facts["stream"]) >= 0.5) * 4 + (mean(facts["eligible"]) >= 0.5) * 8)
+             + (mean(facts["stream"]) >= 0.5) * 4 + (mean(facts["eligible"]) >= 0.5) * 8
+             + np.array([e["klass"] in ("residential", "living_street") for e in edges]) * 16)
 
     ids, xy = {}, []
     for e in edges:

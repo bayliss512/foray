@@ -5,12 +5,14 @@ import math
 import os
 import time
 
+import numpy as np
 import shapely
 from pmtiles.tile import Compression, TileType, zxy_to_tileid
 from pmtiles.writer import Writer
 from shapely import wkb
 
-from layers import DETAILED_COVER, ELIGIBLE, NATURAL_WATER, NEVER, con, county, geoms, path, split
+from layers import DETAILED_COVER, ELIGIBLE, NEVER, Index, con, county, geoms, path, rows, split
+from places import camps, parking, stops
 from score import WEIGHTS
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "omaha.pmtiles")
@@ -18,10 +20,15 @@ BOUNDS = (-96.50, 40.97, -95.82, 41.41)
 MIN_ZOOM, MAX_ZOOM = 8, 14
 MERC = "ST_Transform(geometry, 'OGC:CRS84', 'EPSG:3857', always_xy := true)"
 NAME = "names.primary"
+TRAIL_NAME = "coalesce(names.primary, '') ILIKE '%trail%'"
 
 
 def habitat():
-    """Promising ground as polygons: damp woods and wood edges, on eligible land only."""
+    """Promising ground as polygons on eligible land only, in two grades per mode.
+
+    mushrooms: woods near a stream or wetland; mushrooms-fair: other woods.
+    berries: wooded edge beside mapped shrubs; berries-fair: wooded edge beside grass.
+    """
     m, b = WEIGHTS["mushrooms"], WEIGHTS["berries"]
     area = county()
     land = shapely.union_all(geoms("land_use", ELIGIBLE)).intersection(area)
@@ -30,18 +37,59 @@ def habitat():
     pick = lambda layer, where: [p for g in geoms(layer, where) for p in split(g) if land.intersects(p.buffer(120))]
     wood = shapely.union_all(pick("land_cover", f"subtype='forest' AND {DETAILED_COVER}") + pick("land", "subtype='forest'"))
     damp = shapely.union_all(pick("water", "class IN ('stream','river','oxbow')") + pick("land", "subtype='wetland'"))
+    scrub = shapely.union_all(pick("land", "subtype='shrub'"))
     open_land = shapely.union_all(pick("land_cover", f"subtype IN ('shrub','grass') AND {DETAILED_COVER}")
                                   + pick("land", "subtype IN ('shrub','grass')"))
     dry = shapely.union_all(geoms("water", "class IN ('lake','pond','reservoir','river','oxbow')"))
-    found = {
-        "mushrooms": wood.buffer(m["wood_within"]) & damp.buffer(m["water_within"]),
-        "berries": wood.buffer(b["wood_within"]) & open_land.buffer(b["open_within"]),
-    }
+    woods, edge = wood.buffer(m["wood_within"]), wood.buffer(b["wood_within"]) & open_land.buffer(b["open_within"])
+    wet, shrubby = damp.buffer(m["water_within"]), scrub.buffer(b["open_within"])
+    found = {"mushrooms": woods & wet, "mushrooms-fair": woods - wet, "berries": edge & shrubby, "berries-fair": edge - shrubby}
     for mode, shape in found.items():
         shape = (shape & land).difference(dry).simplify(3)
         for g in shapely.get_parts(shape):
             if g.area > 400:
                 yield mode, g
+
+
+CELL = 450  # meters between markers of one kind
+NOTES = {"mushrooms": "Woods near a stream or wetland", "berries": "Woods meet open ground"}
+
+
+def markers(ground):
+    """[(point, kind, name, details, lowest zoom)]: where to look, plus woods, camps, parking and stops."""
+    parks = [(g, n) for g, n in rows("land_use", ELIGIBLE, "names.primary") if n]
+    park_index = Index([g for g, _ in parks], [n for _, n in parks])
+    out = []
+    for mode, note in NOTES.items():
+        # The biggest patch in each grid square stands for it, with its marker well inside the patch.
+        best = {}
+        for kind, g in ground:
+            if kind.split("-")[0] != mode or (mode == "mushrooms" and kind != mode):
+                continue
+            for piece in split(g, 60):
+                at = piece.representative_point()
+                key = (round(at.x / CELL), round(at.y / CELL))
+                worth = piece.area * (2 if kind == mode else 1)
+                if piece.area > 2500 and worth > best.get(key, (0,))[0]:
+                    best[key] = (worth, at)
+        for rank, (_, at) in enumerate(sorted(best.values(), key=lambda v: -v[0])):
+            i, _d = park_index.nearest([at], 30)
+            out.append((at, mode, park_index.labels[i[0]] if i[0] >= 0 else None, dict(note=note), 9 if rank < 12 else 12 if rank < 60 else 13))
+    wood = Index(geoms("land_cover", f"subtype='forest' AND {DETAILED_COVER}"))
+    named = {}
+    for g, n in parks:
+        if g.area > named.get(n, (0,))[0]:
+            named[n] = (g.area, g)
+    for name, (size, g) in named.items():
+        spots = shapely.points(np.random.default_rng(1).uniform(g.bounds[:2], g.bounds[2:], (300, 2)))
+        spots = spots[shapely.contains(g, spots)]
+        share = wood.near(spots, 0).mean() if len(spots) else 0
+        if size > 150_000 and share >= 0.35:
+            out.append((g.representative_point(), "forest", name, dict(note=f"About {round(share * 20) * 5}% tree cover"), 9 if size > 1e6 else 12))
+    out += [(c["at"], "camp", c["name"], c["details"], 9) for c in camps()]
+    out += [(p["at"], "parking", p["name"], p["details"], 13 if p["size"] > 800 else 14) for p in parking()]
+    out += [(s["at"], s["kind"], s["name"], s["details"], 13 if s["kind"] in ("toilets", "drinking_water") else 14) for s in stops()]
+    return out
 
 
 def prepare(c):
@@ -64,22 +112,43 @@ def prepare(c):
             WHEN class IN ('residential','unclassified','living_street') THEN 12 ELSE 14 END AS z
             FROM {path('segment')} WHERE subtype='road' AND class IN ('motorway','trunk','primary','secondary','tertiary','residential','unclassified','living_street','service')
             AND coalesce(subclass,'') NOT IN ('driveway','parking_aisle')""")
-    table("paths", f"""SELECT {MERC} g, CASE WHEN coalesce(subclass,'') IN ('sidewalk','crosswalk') THEN 'sidewalk' ELSE class END AS kind, {NAME} AS name,
-            CASE WHEN class='cycleway' OR {NAME} ILIKE '%trail%' THEN 10 WHEN coalesce(subclass,'') IN ('sidewalk','crosswalk') THEN 14 ELSE 12 END AS z
-            FROM {path('segment')} WHERE subtype='road' AND class IN ('footway','path','cycleway','track','pedestrian','bridleway','steps')""")
+    # Trails people would set out for. City paths are drawn only inside a park: elsewhere most are unlabeled
+    # sidewalks and shortcuts, and drawing them clutters streets with lines that don't quite match.
+    c.execute(f"CREATE TABLE parkland AS SELECT geometry AS g FROM {path('land_use')} WHERE {ELIGIBLE}")
+    c.execute("CREATE INDEX parkland_index ON parkland USING RTREE (g)")
+    table("paths", f"""SELECT {MERC} g, class AS kind, {NAME} AS name, CASE WHEN {TRAIL_NAME} THEN 10 ELSE 12 END AS z
+            FROM {path('segment')} s WHERE subtype='road' AND class IN ('footway','path','cycleway','track','bridleway','steps')
+            AND coalesce(subclass,'') NOT IN ('sidewalk','crosswalk')
+            AND ({TRAIL_NAME} OR EXISTS (SELECT 1 FROM parkland p WHERE ST_Intersects(p.g, ST_Centroid(s.geometry))))""")
     table("rail", f"SELECT {MERC} g, 'rail' AS kind, NULL::VARCHAR AS name, 11 AS z FROM {path('segment')} WHERE subtype='rail'")
     point = lambda where, kind, z, kind_table: f"SELECT ST_PointOnSurface({MERC}) g, {kind} AS kind, {NAME} AS name, {z} AS z FROM {path(kind_table)} WHERE {NAME} IS NOT NULL AND {where}"
+    # Overture also files townships and voting precincts as localities, so real towns come from usmap.py's list.
+    west, south, east, north = BOUNDS
+    towns = [(p[0], p[3], p[4], p[5]) for p in json.load(open(os.path.join(os.path.dirname(OUT), "us.json"), encoding="utf8"))["places"]
+             if p[2] == "town" and west < p[3] < east and south < p[4] < north]
+    c.execute("CREATE TABLE towns (name VARCHAR, lon DOUBLE, lat DOUBLE, people INT)")
+    c.executemany("INSERT INTO towns VALUES (?, ?, ?, ?)", towns)
     table("labels",
-          point("subtype='locality'", "'town'", "CASE WHEN names.primary IN ('Omaha','Bellevue','Papillion','La Vista','Council Bluffs') THEN 8 ELSE 10 END", "division_area"),
+          "SELECT ST_Transform(ST_Point(lon, lat), 'OGC:CRS84', 'EPSG:3857', always_xy := true) g, 'town' AS kind, name, CASE WHEN people > 10000 THEN 8 ELSE 9 END AS z FROM towns",
           point("subtype IN ('neighborhood','macrohood')", "'neighborhood'", 12, "division_area"),
           point(f"({ELIGIBLE})", "'park'", "CASE WHEN ST_Area(geometry) > 2e-4 THEN 10 WHEN ST_Area(geometry) > 4e-5 THEN 12 ELSE 14 END", "land_use"),
           point("class IN ('lake','reservoir','pond')", "'water'", "CASE WHEN ST_Area(geometry) > 5e-5 THEN 11 ELSE 13 END", "water"))
+    # The app covers a rectangle with these layers. Shapes that spill past it would hide the national map's roads.
+    west, south, east, north = json.load(open(os.path.join(os.path.dirname(OUT), "meta.json"), encoding="utf8"))["bounds"]
+    frame = f"ST_Transform(ST_MakeEnvelope({west}, {south}, {east}, {north}), 'OGC:CRS84', 'EPSG:3857', always_xy := true)"
+    for name in ("cover", "landuse", "water"):
+        c.execute(f"UPDATE {name} SET g = ST_Intersection(ST_MakeValid(g), {frame}) WHERE NOT ST_Within(g, {frame})")
+        c.execute(f"DELETE FROM {name} WHERE ST_IsEmpty(g)")
     c.execute("CREATE TABLE raw_habitat (g BLOB, kind VARCHAR)")
-    c.executemany("INSERT INTO raw_habitat VALUES (?, ?)", [(wkb.dumps(g), m) for m, g in habitat()])
-    table("habitat", "SELECT ST_Transform(ST_GeomFromWKB(g), 'EPSG:32615', 'EPSG:3857', always_xy := true) g, kind, NULL::VARCHAR AS name, 10 AS z FROM raw_habitat")
+    ground = list(habitat())
+    c.executemany("INSERT INTO raw_habitat VALUES (?, ?)", [(wkb.dumps(g), m) for m, g in ground])
+    c.execute("CREATE TABLE raw_points (g BLOB, kind VARCHAR, name VARCHAR, details VARCHAR, z INT)")
+    c.executemany("INSERT INTO raw_points VALUES (?, ?, ?, ?, ?)", [(wkb.dumps(g), k, n, json.dumps(d, ensure_ascii=False), z) for g, k, n, d, z in markers(ground)])
+    table("points", "SELECT ST_Transform(ST_GeomFromWKB(g), 'EPSG:32615', 'EPSG:3857', always_xy := true) g, kind, name, z, details FROM raw_points")
+    table("habitat", "SELECT ST_Transform(ST_GeomFromWKB(g), 'EPSG:32615', 'EPSG:3857', always_xy := true) g, kind, NULL::VARCHAR AS name, 9 AS z FROM raw_habitat")
 
 
-LAYERS = ("cover", "landuse", "water", "habitat", "rail", "roads", "paths", "buildings", "labels")
+LAYERS = ("cover", "landuse", "water", "habitat", "rail", "roads", "paths", "buildings", "labels", "points")
 
 
 def tile_range(z):
@@ -132,17 +201,18 @@ def main():
                 cut_up(c, name, z, half)
             source = f"{name}_cut" if pieces else name
             parent = ", px, py" if pieces else ""
+            extra = ", details" if name == "points" else ""
             same = f"AND tx >> {z - CUT_ZOOM} = px AND ty >> {z - CUT_ZOOM} = py" if pieces else ""
             # Points can't be simplified; everything else is thinned to about one screen pixel.
-            g = "g" if name in ("labels", "buildings") else f"ST_SimplifyPreserveTopology(g, {pixel * (2 if z == MAX_ZOOM else 6)})"
-            c.execute(f"""CREATE OR REPLACE TEMP TABLE cut AS SELECT {g} AS g, kind, name{parent},
+            g = "g" if name in ("labels", "buildings", "points") else f"ST_SimplifyPreserveTopology(g, {pixel * (2 if z == MAX_ZOOM else 6)})"
+            c.execute(f"""CREATE OR REPLACE TEMP TABLE cut AS SELECT {g} AS g, kind, name{extra}{parent},
                 ST_XMin(g) x0, ST_XMax(g) x1, ST_YMin(g) y0, ST_YMax(g) y1 FROM {source}
                 WHERE z <= {z} AND (ST_Dimension(g) < 2 OR ST_Area(g) > {(pixel * 16) ** 2})""")
             found = c.execute(f"""
                 WITH spread AS (SELECT *, unnest(range(greatest({columns[0]}, floor((x0 + {half}) / {span})::INT), least({columns[-1]}, floor((x1 + {half}) / {span})::INT) + 1)) tx FROM cut),
                      grid AS (SELECT *, unnest(range(greatest({lines[0]}, floor(({half} - y1) / {span})::INT), least({lines[-1]}, floor(({half} - y0) / {span})::INT) + 1)) ty FROM spread),
-                     fitted AS (SELECT tx, ty, kind, name, ST_AsMVTGeom(g, ST_Extent(ST_TileEnvelope({z}, tx::INT, ty::INT)), 4096, 64, true) AS geom FROM grid WHERE true {same})
-                SELECT tx, ty, ST_AsMVT(struct_pack(geom := geom, kind := kind, name := name), '{name}', 4096, 'geom')
+                     fitted AS (SELECT tx, ty, kind, name{extra}, ST_AsMVTGeom(g, ST_Extent(ST_TileEnvelope({z}, tx::INT, ty::INT)), 4096, 64, true) AS geom FROM grid WHERE true {same})
+                SELECT tx, ty, ST_AsMVT(struct_pack(geom := geom, kind := kind, name := name{", details := details" if extra else ""}), '{name}', 4096, 'geom')
                 FROM fitted WHERE geom IS NOT NULL AND NOT ST_IsEmpty(geom) GROUP BY tx, ty""").fetchall()
             for x, y, blob in found:
                 tiles[(z, x, y)] = tiles.get((z, x, y), b"") + bytes(blob)

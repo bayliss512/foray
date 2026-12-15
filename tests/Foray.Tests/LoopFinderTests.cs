@@ -102,4 +102,25 @@ public class LoopFinderTests
         Assert.Equal(told.Line.Count, gpx.Descendants(ns + "trkpt").Count());
         Assert.Equal(told.Spots.Count, gpx.Descendants(ns + "wpt").Count());
     }
+
+    [Fact]
+    public void Chosen_points_are_visited_in_the_shortest_order()
+    {
+        var graph = TestMap.Grid(21, 200);
+        int east = Middle + 3, north = Middle + 21 * 3;
+        var route = new LoopFinder(graph).Find(Middle, 3000, Mode.Scenic, wishes: Wishes.None with { Through = [north, east] }).Routes[0];
+        Assert.Contains(east, route.Nodes);
+        Assert.Contains(north, route.Nodes);
+        Assert.Equal(Middle, route.Nodes[^1]);
+    }
+
+    [Fact]
+    public void A_long_path_through_the_middle_of_an_avoided_area_is_avoided_too()
+    {
+        var graph = TestMap.Grid(7, 800);  // each block is longer than the area is wide
+        int start = 3 * 7 + 3;
+        var wishes = Wishes.None with { Avoid = [(TestMap.At(graph.X[start] + 250, graph.Y[start]), 100)] };
+        var best = new LoopFinder(graph).Find(start, 6400, Mode.Scenic, wishes: wishes).Routes[0];
+        Assert.DoesNotContain(start + 1, new[] { best.Nodes[1], best.Nodes[^2] });
+    }
 }

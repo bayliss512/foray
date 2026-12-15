@@ -4,11 +4,13 @@ using System.Xml.Linq;
 
 namespace Foray.Core;
 
-public sealed record PlaceEntry(string? Name, string Kind, double Lat, double Lon, double Value = 0);
+public sealed record PlaceEntry(string? Name, string Kind, double Lat, double Lon, double Value = 0, Dictionary<string, string>? Details = null);
 
 public sealed record Places(PlaceEntry[] Search, PlaceEntry[] Sights, PlaceEntry[] Stops,
     Dictionary<string, string> Websites, Dictionary<string, PlaceEntry[]> Starts)
 {
+    public PlaceEntry[] Parking { get; init; } = [];
+
     public static Places Load(string path) =>
         JsonSerializer.Deserialize<Places>(File.ReadAllText(path), JsonSerializerOptions.Web)!;
 }
@@ -16,18 +18,23 @@ public sealed record Places(PlaceEntry[] Search, PlaceEntry[] Sights, PlaceEntry
 /// <summary>Something worth noticing on a route, with the reason it was picked.</summary>
 public sealed record Spot(string Title, string Reason, string Kind, double Lat, double Lon, double At, double Length, string? Park, string? Website);
 
+/// <summary>A place to eat, refill or rest close to a route.</summary>
+/// <param name="At">How far along the route it is nearest, in meters.</param>
+/// <param name="Off">How far off the route it is, in meters.</param>
+public sealed record Stop(string? Name, string Kind, double Lat, double Lon, double At, double Off, Dictionary<string, string>? Details);
+
 public sealed record Leg(string Name, double Length);
 
 public sealed record Description(
     double Length, double TrailShare, double SidewalkShare, double StreetShare, double BareLength, double RepeatedShare,
-    double HabitatLength, bool IsLoop, IReadOnlyList<Spot> Spots, IReadOnlyList<PlaceEntry> Stops,
+    double HabitatLength, bool IsLoop, string Shape, IReadOnlyList<Spot> Spots, IReadOnlyList<Stop> Stops,
     IReadOnlyList<Leg> Legs, IReadOnlyList<string> Parks, IReadOnlyList<GeoPoint> Line);
 
 /// <summary>Turns a route into facts and plain-language reasons.</summary>
 public sealed class Describer(Graph graph, Places places)
 {
     private const float GoodMushrooms = 0.6f, GoodBerries = 0.5f;
-    private const double SightReach = 120, StopReach = 150, LongestSpot = 600, SpotGap = 250;
+    private const double SightReach = 120, StopReach = 250, LongestSpot = 600, SpotGap = 250;
 
     public static float Good(Mode mode) => mode == Mode.Berries ? GoodBerries : GoodMushrooms;
 
@@ -45,7 +52,8 @@ public sealed class Describer(Graph graph, Places places)
             .OrderByDescending(p => p.Length).Select(p => p.Name).Take(5).ToList();
 
         return new Description(route.Length, Share(WayKind.Trail), Share(WayKind.Sidewalk), Share(WayKind.Street),
-            route.Bare, route.Repeated, habitat, route.IsLoop, spots, Stops(line), Legs(route), parks, line);
+            route.Bare, route.Repeated, habitat, route.IsLoop,
+            route.IsLoop ? "loop" : route.Nodes[0] == route.Nodes[^1] ? "out-and-back" : "one-way", spots, Stops(line), Legs(route), parks, line);
     }
 
     private List<GeoPoint> Line(Route route)
@@ -191,9 +199,17 @@ public sealed class Describer(Graph graph, Places places)
         "childrens_museum" => "children's museum", _ => kind.Replace('_', ' '),
     };
 
-    private List<PlaceEntry> Stops(List<GeoPoint> line) =>
-        [.. places.Stops.Select(s => (Stop: s, Near: Closest(line, s))).Where(x => x.Near.Distance <= StopReach)
-            .GroupBy(x => x.Stop.Kind).SelectMany(g => g.OrderBy(x => x.Near.Distance).Take(4)).OrderBy(x => x.Near.At).Select(x => x.Stop)];
+    /// <summary>The nearest few of each kind, in walking order.</summary>
+    private List<Stop> Stops(List<GeoPoint> line)
+    {
+        const double margin = 0.004;  // degrees, a little more than StopReach
+        double south = line.Min(p => p.Lat) - margin, north = line.Max(p => p.Lat) + margin;
+        double west = line.Min(p => p.Lon) - margin, east = line.Max(p => p.Lon) + margin;
+        return [.. places.Stops.Where(s => s.Lat > south && s.Lat < north && s.Lon > west && s.Lon < east)
+            .Select(s => (Place: s, Near: Closest(line, s))).Where(x => x.Near.Distance <= StopReach)
+            .GroupBy(x => x.Place.Kind).SelectMany(g => g.OrderBy(x => x.Near.Distance).Take(4)).OrderBy(x => x.Near.At)
+            .Select(x => new Stop(x.Place.Name, x.Place.Kind, x.Place.Lat, x.Place.Lon, x.Near.At, x.Near.Distance, x.Place.Details))];
+    }
 
     private (double Distance, double At) Closest(List<GeoPoint> line, PlaceEntry place)
     {

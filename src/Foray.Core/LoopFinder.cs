@@ -7,6 +7,16 @@ namespace Foray.Core;
 /// <param name="Nodes">Nodes visited: one more than the number of edges.</param>
 public sealed record Route(List<int> Edges, List<int> Nodes, double Length, double Repeated, double Bare, double Quality, bool IsLoop, double Rank);
 
+/// <summary>What someone asked for beyond a start, a distance and a mode.</summary>
+/// <param name="Through">Nodes the route must visit, in any order.</param>
+/// <param name="End">Where to finish, or null to come back to the start.</param>
+/// <param name="Avoid">Circles to keep out of where possible.</param>
+/// <param name="AvoidBare">Go well out of the way to avoid streets with no mapped sidewalk.</param>
+public sealed record Wishes(IReadOnlyList<int> Through, int? End, IReadOnlyList<(GeoPoint At, double Radius)> Avoid, bool AvoidBare)
+{
+    public static readonly Wishes None = new([], null, [], false);
+}
+
 public sealed record FindResult(IReadOnlyList<Route> Routes, int Candidates, TimeSpan Took);
 
 /// <summary>
@@ -83,13 +93,15 @@ public sealed class LoopFinder
         return result;
     }
 
-    public FindResult Find(int start, double target, Mode mode, int count = 3, CancellationToken cancel = default)
+    public FindResult Find(int start, double target, Mode mode, int count = 3, Wishes? wishes = null, CancellationToken cancel = default)
     {
+        wishes ??= Wishes.None;
+        if (wishes.Through.Count > 0 || wishes.End is not null) return FindThrough(start, target, mode, count, wishes, cancel);
         var clock = Stopwatch.StartNew();
         if (!_searches.TryTake(out var search)) search = new Search(_graph);
         try
         {
-            var cost = _cost[(int)mode];
+            var cost = CostsFor(mode, wishes);
             var reached = search.Reach(start, cost, (float)(target * 0.56));
             var waypoints = Waypoints(search, start, reached, target, mode);
             var outAndBack = BestOutAndBack(search, start, reached, target, mode);
@@ -118,6 +130,148 @@ public sealed class LoopFinder
             return new FindResult(chosen, tried, clock.Elapsed);
         }
         finally { _searches.Add(search); }
+    }
+
+    /// <summary>The usual costs, adjusted for this request. Costs only ever go up, which keeps A* exact.</summary>
+    private float[] CostsFor(Mode mode, Wishes wishes)
+    {
+        if (wishes.Avoid.Count == 0 && !wishes.AvoidBare) return _cost[(int)mode];
+        var cost = (float[])_cost[(int)mode].Clone();
+        if (wishes.AvoidBare)
+            for (int e = 0; e < cost.Length; e++)
+                if (_graph.Kind[e] == WayKind.BareStreet) cost[e] *= 4;
+        foreach (var (at, radius) in wishes.Avoid)
+            for (int e = 0; e < cost.Length; e++)
+                if (Passes(e, at, radius)) cost[e] *= 25;
+        return cost;
+    }
+
+    /// <summary>Whether any part of a path, not just its ends, comes within a distance of a point.</summary>
+    private bool Passes(int e, GeoPoint at, double radius)
+    {
+        var (x, y) = _graph.Project(at);
+        // An edge is never farther away than its length, so most can be ruled out from one end.
+        double ax = _graph.X[_graph.From[e]] - x, ay = _graph.Y[_graph.From[e]] - y, reach = radius + _graph.Length[e];
+        if (ax * ax + ay * ay > reach * reach) return false;
+        var (px, py) = _graph.Project(_graph.Shape[_graph.ShapeStart[e]]);
+        for (int i = _graph.ShapeStart[e] + 1; i < _graph.ShapeStart[e + 1]; i++)
+        {
+            var (qx, qy) = _graph.Project(_graph.Shape[i]);
+            double dx = qx - px, dy = qy - py, square = dx * dx + dy * dy;
+            double t = square == 0 ? 0 : Math.Clamp(((x - px) * dx + (y - py) * dy) / square, 0, 1);
+            double nx = px + t * dx - x, ny = py + t * dy - y;
+            if (nx * nx + ny * ny <= radius * radius) return true;
+            (px, py) = (qx, qy);
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// A route through chosen points. The points come first: if they need more distance than was asked for, so be it.
+    /// If they leave distance to spare, spend it on a detour to the best ground nearby.
+    /// </summary>
+    private FindResult FindThrough(int start, double target, Mode mode, int count, Wishes wishes, CancellationToken cancel)
+    {
+        var clock = Stopwatch.StartNew();
+        if (!_searches.TryTake(out var search)) search = new Search(_graph);
+        try
+        {
+            int finish = wishes.End ?? start;
+            var cost = CostsFor(mode, wishes);
+            int[] stops = [start, .. BestOrder(start, finish, [.. wishes.Through.Distinct().Where(n => n != start && n != finish)]), finish];
+            Route? Walk(int[] points)
+            {
+                search.ForgetUsed();
+                var edges = new List<int>();
+                for (int i = 1; i < points.Length; i++)
+                {
+                    if (points[i] == points[i - 1]) continue;
+                    if (search.Path(points[i - 1], points[i], cost, LongestLeg) is not { } leg) return null;
+                    search.MarkUsed(leg);
+                    edges.AddRange(leg);
+                }
+                return Measure(start, edges, target, mode, finish) is { } r
+                    ? r with { IsLoop = wishes.End is null && r.Repeated <= MaxRepeat } : null;
+            }
+
+            if (Walk(stops) is not { } direct) return new FindResult([], 1, clock.Elapsed);
+            var found = new List<Route> { direct };
+            int tried = 1;
+            if (direct.Length < target * (1 - Tolerance / 2))
+                foreach (int[] longer in Detours(stops, target, mode))
+                {
+                    if (clock.Elapsed > Budget || ++tried > 60) break;
+                    cancel.ThrowIfCancellationRequested();
+                    if (Walk(longer) is { } route) found.Add(route);
+                }
+
+            // Closest to the distance asked for first; among those close enough, the best ground.
+            double Miss(Route r) => Math.Max(0, Math.Abs(r.Length - target) / target - Tolerance);
+            var chosen = new List<Route>();
+            foreach (var route in found.OrderBy(r => Math.Round(Miss(r), 2)).ThenByDescending(r => r.Rank))
+            {
+                if (chosen.Count > 0 && Miss(route) > Miss(chosen[0]) + 0.05) break;
+                if (chosen.All(c => Overlap(c, route) < 0.7)) chosen.Add(route);
+                if (chosen.Count == count) break;
+            }
+            return new FindResult(chosen, tried, clock.Elapsed);
+        }
+        finally { _searches.Add(search); }
+    }
+
+    private const float LongestLeg = 40_000;
+
+    /// <summary>The order of visits with the least straight-line distance. With at most five points, trying all of them is instant.</summary>
+    private int[] BestOrder(int start, int finish, int[] points)
+    {
+        int[] best = points;
+        double shortest = double.MaxValue;
+        void Try(int placed, double length)
+        {
+            if (length >= shortest) return;
+            int last = placed == 0 ? start : points[placed - 1];
+            if (placed == points.Length)
+            {
+                length += _graph.Distance(last, finish);
+                if (length < shortest) { shortest = length; best = [.. points]; }
+                return;
+            }
+            for (int i = placed; i < points.Length; i++)
+            {
+                (points[placed], points[i]) = (points[i], points[placed]);
+                Try(placed + 1, length + _graph.Distance(last, points[placed]));
+                (points[placed], points[i]) = (points[i], points[placed]);
+            }
+        }
+        Try(0, 0);
+        return best;
+    }
+
+    /// <summary>Ways to add one more stop so the whole route comes out near the target length, most promising first.</summary>
+    private IEnumerable<int[]> Detours(int[] stops, double target, Mode mode)
+    {
+        const double wiggle = 1.3;
+        var attract = _attract[(int)mode];
+        double planned = 0;
+        for (int i = 1; i < stops.Length; i++) planned += _graph.Distance(stops[i - 1], stops[i]) * wiggle;
+        var best = new Dictionary<(int Leg, int Direction, int Ring), (int Node, double Worth)>();
+        for (int leg = 1; leg < stops.Length; leg++)
+        {
+            int a = stops[leg - 1], b = stops[leg];
+            double between = _graph.Distance(a, b) * wiggle, middleX = (_graph.X[a] + _graph.X[b]) / 2, middleY = (_graph.Y[a] + _graph.Y[b]) / 2;
+            for (int n = 0; n < _graph.NodeCount; n++)
+            {
+                double added = (_graph.Distance(a, n) + _graph.Distance(n, b)) * wiggle - between;
+                double miss = (planned + added - target) / target;
+                if (Math.Abs(miss) > 0.25) continue;
+                double angle = Math.Atan2(_graph.Y[n] - middleY, _graph.X[n] - middleX) + Math.PI;
+                var key = (leg, (int)(angle / (2 * Math.PI) * 12) % 12, (int)Math.Floor(miss / 0.1));
+                if (!best.TryGetValue(key, out var current) || attract[n] > current.Worth) best[key] = (n, attract[n]);
+            }
+        }
+        double top = best.Count == 0 ? 1 : Math.Max(1, best.Values.Max(v => v.Worth));
+        return best.OrderByDescending(b => b.Value.Worth / top - Math.Abs(b.Key.Ring * 0.1 + 0.05)).ThenBy(b => b.Value.Node)
+            .Select(b => (int[])[.. stops[..b.Key.Leg], b.Value.Node, .. stops[b.Key.Leg..]]);
     }
 
     /// <summary>The most attractive node in each direction at each distance, so options spread out.</summary>
@@ -200,7 +354,7 @@ public sealed class LoopFinder
         return best;
     }
 
-    private Route? Measure(int start, List<int> edges, double target, Mode mode)
+    private Route? Measure(int start, List<int> edges, double target, Mode mode, int? finish = null)
     {
         if (edges.Count < 2) return null;
         var nodes = new List<int>(edges.Count + 1) { start };
@@ -213,7 +367,7 @@ public sealed class LoopFinder
             if (_graph.Kind[e] == WayKind.BareStreet) bare += _graph.Length[e];
             if (seen.Add(e)) worth += Value(mode, e) * _graph.Length[e];
         }
-        if (nodes[^1] != start || length <= 0) return null;
+        if (nodes[^1] != (finish ?? start) || length <= 0) return null;
         double repeated = RepeatedShare(edges, length), quality = worth / length;
         double rank = quality - 0.8 * repeated - 0.35 * bare / length - 0.8 * Math.Abs(length - target) / target;
         return new Route(edges, nodes, length, repeated, bare, quality, false, rank);

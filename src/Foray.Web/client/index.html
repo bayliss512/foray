@@ -4,80 +4,111 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Foray: find a loop worth wandering</title>
-  <meta name="description" content="Choose a distance and what you want to find, and get a walking or running loop through the most promising parts of Omaha.">
-  <meta name="theme-color" content="#f3eddd" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#1a1f19" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="A map of promising mushroom and berry ground, a guide to what grows in each part of the US, and walking loops through the best of Omaha.">
+  <meta name="theme-color" content="#1c1f22">
   <meta property="og:title" content="Foray">
-  <meta property="og:description" content="Find a loop worth wandering. Walking and running loops through Omaha's best woods, edges and views.">
+  <meta property="og:description" content="Find a loop worth wandering. Promising mushroom and berry ground, a regional guide, and walking loops around Omaha.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 <body>
-  <a class="skip" href="#results">Skip to the route</a>
-  <main class="app">
-    <section class="map-area" aria-label="Map">
-      <div id="map"></div>
-      <p class="legend" id="legend" hidden></p>
-    </section>
+  <a class="skip" href="#rail">Skip to the menu</a>
+  <h1 class="sr">Foray</h1>
+  <main>
+    <div id="map" role="region" aria-label="Map"></div>
 
-    <section class="sheet" id="sheet" aria-label="Plan a loop">
-      <button class="handle" id="handle" type="button" aria-expanded="true" aria-controls="sheet-body"><span class="sr">Show more map</span></button>
-      <div class="sheet-body" id="sheet-body">
-        <header class="masthead">
-          <svg class="contours" viewBox="0 0 220 120" aria-hidden="true">
-            <path d="M120 60c0-17 20-27 42-25s38 14 35 30-25 24-45 22-32-12-32-27z"/>
-            <path d="M104 60c-2-27 29-42 60-39s54 20 51 43-34 37-63 35-46-16-48-39z"/>
-            <path d="M88 61C82 25 122 5 165 8s72 25 69 56-42 50-82 47-58-18-64-50z"/>
-            <path d="M71 63C60 18 112-13 166-9s90 33 86 74-52 62-102 58S81 106 71 63z"/>
-            <path d="M54 65C39 9 102-31 168-26s107 42 102 91-61 75-121 71S68 119 54 65z"/>
-            <path d="M136 59c1-8 12-13 24-11s20 8 18 16-13 11-24 10-19-7-18-15z"/>
-          </svg>
-          <h1>Foray</h1>
-          <p>Find a loop worth wandering, in and around Omaha.</p>
-          <button class="icon-button" id="theme" type="button" aria-label="Switch to dark theme"></button>
-        </header>
+    <div class="top">
+      <form class="search" id="search" role="search">
+        <span class="lead" data-icon="search"></span>
+        <input id="find" type="text" aria-label="Search the map" role="combobox" aria-expanded="false" aria-controls="find-matches" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search parks, trails and towns">
+        <button class="plain" id="find-clear" type="button" aria-label="Clear the search" data-icon="close" hidden></button>
+        <ul class="matches" id="find-matches" role="listbox" aria-label="Matching places" hidden></ul>
+      </form>
+      <div class="chips" id="chips" role="group" aria-label="Show on the map"></div>
+      <button class="account" id="account" type="button" aria-haspopup="dialog" aria-label="Sign in"></button>
+    </div>
 
-        <form class="plan" id="plan" aria-label="Your loop">
-          <fieldset class="modes">
-            <legend>What are you after?</legend>
-            <label><input type="radio" name="mode" value="mushrooms"><span><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 16C4 9 9 4.500 16 4.500S28 9 28 16c0 1.500-5 2.500-12 2.500S4 17.500 4 16z"/><path d="M12.500 18.500c.5 4-.8 6.500-1 8.500 2 1.300 7 1.300 9 0-.2-2-1.500-4.500-1-8.500"/><path d="M11 10.500h.01M17 8.500h.01M21.500 12.500h.01"/></svg>Mushrooms</span></label>
-            <label><input type="radio" name="mode" value="berries"><span><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="10.500" cy="20" r="4.800"/><circle cx="20.500" cy="22.500" r="4.800"/><path d="M11 15c1-5 4-8.500 9-10.500M20 17.500c0-5-.5-9 0-13M20 4.500c3-1.500 6-1 8 1-2 2.500-5.500 2.500-8-1z"/></svg>Berries</span></label>
-            <label><input type="radio" name="mode" value="scenic"><span><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 21.500 11.500 9l5.500 8 3-4 9 8.500"/><circle cx="23" cy="7.500" r="2.600"/><path d="M4 26c2.500-1.600 5-1.600 7.500 0s5 1.600 7.500 0 5-1.600 8 0"/></svg>Scenic</span></label>
-          </fieldset>
+    <nav class="rail" id="rail" aria-label="Foray">
+      <button class="brand" id="home" type="button" aria-label="Foray: show all of Omaha" title="Show all of Omaha"><span data-icon="mushroom"></span><b>Foray</b></button>
+      <button type="button" data-panel="plan" aria-expanded="false" aria-controls="panel"><span data-icon="route"></span>Plan</button>
+      <button type="button" data-panel="guide" aria-expanded="false" aria-controls="panel"><span data-icon="book"></span>Guide</button>
+      <button type="button" data-panel="pins" aria-expanded="false" aria-controls="panel"><span data-icon="pin"></span>Pins</button>
+      <button type="button" data-panel="about" aria-expanded="false" aria-controls="panel" class="last"><span data-icon="help"></span>About</button>
+    </nav>
 
-          <div class="field">
-            <div class="label-row"><label for="place">Start from</label><span class="small" id="place-hint">or tap anywhere on the map</span></div>
-            <div class="start-row">
-              <div class="combo">
-                <input id="place" type="text" aria-describedby="place-hint" role="combobox" aria-expanded="false" aria-controls="matches" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Park, trail or neighborhood">
-                <ul id="matches" role="listbox" aria-label="Matching places" hidden></ul>
+    <section class="panel" id="panel" aria-labelledby="panel-title" tabindex="-1" hidden>
+      <header>
+        <h2 id="panel-title"></h2>
+        <button class="plain" id="panel-close" type="button" aria-label="Close the panel" data-icon="close"></button>
+      </header>
+      <div class="sheet" id="sheet">
+        <div id="plan-panel" hidden>
+          <form class="plan" id="plan-form" aria-label="Your route">
+            <fieldset class="modes">
+              <legend>Looking for</legend>
+              <label><input type="radio" name="mode" value="mushrooms"><span><i data-icon="mushroom"></i>Mushrooms</span></label>
+              <label><input type="radio" name="mode" value="berries"><span><i data-icon="berry"></i>Berries</span></label>
+              <label><input type="radio" name="mode" value="scenic"><span><i data-icon="scenic"></i>Scenery</span></label>
+            </fieldset>
+            <div class="field">
+              <label for="place">Start</label>
+              <div class="start-row">
+                <div class="combo">
+                  <input id="place" type="text" aria-describedby="place-hint" role="combobox" aria-expanded="false" aria-controls="matches" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search, or click the map">
+                  <ul class="matches" id="matches" role="listbox" aria-label="Matching places" hidden></ul>
+                </div>
+                <button class="square" id="pick" type="button" aria-pressed="false" aria-label="Choose the start on the map" title="Choose on the map" data-icon="pin"></button>
+                <button class="square" id="locate" type="button" aria-label="Start from my location" title="Start from my location" data-icon="locate"></button>
               </div>
-              <button class="icon-button" id="locate" type="button" aria-label="Start from my location" title="Start from my location">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+              <p class="hint" id="place-hint"></p>
+              <details id="parking" hidden><summary>Where to park nearby</summary><div id="parking-list"></div></details>
             </div>
-          </div>
-
-          <div class="field">
-            <div class="label-row"><label for="miles">Distance</label><output id="miles-out" for="miles"></output></div>
-            <input id="miles" type="range" min="1" max="10" step="0.5">
-            <div class="ticks" aria-hidden="true"><span>1</span><span>10 miles</span></div>
-          </div>
-        </form>
-
-        <div id="results" tabindex="-1" aria-live="polite" aria-busy="false"></div>
-
-        <footer>
-          <details>
-            <summary>How Foray decides, and what it can't know</summary>
-            <p id="how"></p>
-            <p>Every stretch of path is scored from the land around it. Mushroom points need woods, and count more near a stream or wetland. Berry points need a wooded edge beside shrub or grass. Scenic points come from water, parks, trees and sights.</p>
-            <p>Foraging points only count inside mapped parks, recreation grounds and named protected areas. The map has no species, soil, season, rainfall, hills or traffic. A missing sidewalk may exist and simply not be mapped.</p>
-          </details>
-          <p class="credit">Data: <a href="https://overturemaps.org/" target="_blank" rel="noopener">Overture Maps Foundation</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>, <a href="https://esa-worldcover.org/" target="_blank" rel="noopener">© ESA WorldCover</a>. Foray stores no locations.</p>
-        </footer>
+            <div class="field">
+              <div class="label-row"><label for="miles">Distance</label><output id="miles-out" for="miles"></output></div>
+              <input id="miles" type="range" min="1" max="10" step="0.5">
+            </div>
+            <details class="shape" id="shape">
+              <summary>Shape the route <small id="shape-note"></small></summary>
+              <ul id="points"></ul>
+              <p class="hint" id="shape-hint"></p>
+              <label class="check"><input type="checkbox" id="avoid-bare">Avoid streets with no mapped sidewalk</label>
+            </details>
+          </form>
+          <div id="results" aria-live="polite" aria-busy="false"></div>
+        </div>
+        <div id="guide-panel" hidden></div>
+        <div id="pins-panel" hidden></div>
+        <div id="about-panel" hidden>
+          <p class="lede">Foray marks ground where mushrooms and berries are likely to grow, says what grows in your part of the country, and plans walks through the best of it.</p>
+          <h3>Find your way around</h3>
+          <table class="keys"><tbody>
+            <tr><th scope="row">Right-click, or press and hold</th><td>Start a route, add a stop, avoid an area, save a pin or find parking</td></tr>
+            <tr><th scope="row">Click an icon</th><td>See what's there</td></tr>
+            <tr><th scope="row">Drag a route marker</th><td>Move it, and the route follows</td></tr>
+            <tr><th scope="row">Zoom out</th><td>See the regions, and what's in season in each</td></tr>
+          </tbody></table>
+          <h3>How ground is judged</h3>
+          <p>Mushroom ground is woods, best near a stream or wetland. Berry ground is where woods meet shrub or grass. Both count only inside mapped parks, recreation grounds and named protected areas.</p>
+          <h3>What it can't know</h3>
+          <p>The map has no soil, rainfall, hills or tree species, and no way to know whether anything is growing today. A park on the map may still be closed to visitors or to picking. A missing sidewalk may exist and simply not be mapped.</p>
+          <h3>Coverage</h3>
+          <p id="coverage"></p>
+          <h3>Your data</h3>
+          <p>Pins are stored on Foray's server so they can follow you. Without an account, a cookie ties them to this browser, and they're deleted after a year without a new pin. Start points and routes aren't stored.</p>
+          <h3>Sources</h3>
+          <p><a href="https://overturemaps.org/" target="_blank" rel="noopener">Overture Maps Foundation</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> and <a href="https://esa-worldcover.org/" target="_blank" rel="noopener">© ESA WorldCover</a>. Where and when each species appears: <a href="https://www.inaturalist.org/" target="_blank" rel="noopener">iNaturalist</a> sightings.</p>
+        </div>
       </div>
     </section>
+
+    <div class="trip-bar" id="trip-bar" role="status" hidden></div>
+    <div class="layers">
+      <button id="layers-button" type="button" aria-expanded="false" aria-controls="layers"><span data-icon="layers"></span>Layers</button>
+      <div class="layers-box" id="layers" role="group" aria-label="Map layers" hidden></div>
+    </div>
+    <div class="toast" id="toast" role="status" hidden></div>
   </main>
-  <noscript><p style="padding:2rem">Foray needs JavaScript to draw its map and plan loops.</p></noscript>
+  <dialog id="account-box" aria-labelledby="account-title"></dialog>
+  <noscript><p style="padding:2rem">Foray needs JavaScript to draw its map.</p></noscript>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
