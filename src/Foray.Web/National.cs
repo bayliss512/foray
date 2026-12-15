@@ -71,10 +71,12 @@ public sealed partial class TileRelease(IHttpClientFactory http, Meta meta, ILog
         }
     }
 
-    private async Task Check(CancellationToken stop)
+    public async Task Check(CancellationToken stop)
     {
         using var client = http.CreateClient();
         client.Timeout = TimeSpan.FromSeconds(20);
+        // Overture refuses requests that don't name their client.
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("map-release-check/1.0");
         string catalog = await client.GetStringAsync("https://stac.overturemaps.org/catalog.json", stop);
         // Prefer the release the rest of the data came from, for as long as it exists.
         foreach (string release in Releases(catalog).Prepend(meta.Release).Distinct())
@@ -82,13 +84,17 @@ public sealed partial class TileRelease(IHttpClientFactory http, Meta meta, ILog
             bool complete = true;
             foreach (string theme in new[] { "base", "transportation" })
             {
-                using var head = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, $"{Host}/{release}/{theme}.pmtiles"), stop);
-                complete &= head.IsSuccessStatusCode;
+                // Read the first byte, as the map does: the tile server answers HEAD requests with an error.
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"{Host}/{release}/{theme}.pmtiles");
+                request.Headers.Range = new(0, 0);
+                using var reply = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, stop);
+                complete &= reply.IsSuccessStatusCode;
             }
             if (!complete) continue;
             if (_current != release) log.LogInformation("Streaming map tiles from Overture release {Release}", release);
             _current = release;
             return;
         }
+        log.LogWarning("No Overture release has the tiles the map needs, staying on {Release}", _current);
     }
 }
