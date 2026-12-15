@@ -23,6 +23,18 @@ public class ApiTests(WebApplicationFactory<Program> factory) : IClassFixture<We
     }
 
     [Fact]
+    public async Task Scenic_spots_do_not_hide_each_other()
+    {
+        var plan = await Post(new { lat = 41.2187, lon = -96.1655, miles = 4, mode = "scenic" }, HttpStatusCode.OK);
+        var spots = plan.GetProperty("routes")[0].GetProperty("spots").EnumerateArray()
+            .Select(s => (Lat: s.GetProperty("lat").GetDouble(), Lon: s.GetProperty("lon").GetDouble())).ToList();
+        Assert.True(spots.Count >= 2);
+        for (int i = 0; i < spots.Count; i++)
+            for (int j = 0; j < i; j++)
+                Assert.True(Math.Abs(spots[i].Lat - spots[j].Lat) + Math.Abs(spots[i].Lon - spots[j].Lon) > 0.001, $"Spots {j + 1} and {i + 1} overlap");
+    }
+
+    [Fact]
     public async Task Plans_a_loop_with_reasons_at_Zorinsky_Lake()
     {
         var route = (await Post(Zorinsky, HttpStatusCode.OK)).GetProperty("routes")[0];

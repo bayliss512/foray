@@ -27,7 +27,7 @@ public sealed record Description(
 public sealed class Describer(Graph graph, Places places)
 {
     private const float GoodMushrooms = 0.6f, GoodBerries = 0.5f;
-    private const double SightReach = 120, StopReach = 150, LongestSpot = 600;
+    private const double SightReach = 120, StopReach = 150, LongestSpot = 600, SpotGap = 250;
 
     public static float Good(Mode mode) => mode == Mode.Berries ? GoodBerries : GoodMushrooms;
 
@@ -138,33 +138,47 @@ public sealed class Describer(Graph graph, Places places)
                 "sight", sight.Lat, sight.Lon, at, 0, null, null));
         }
 
-        // Water and parks are sights too. One entry each, where the route first gets close.
+        // Water and parks are sights too. One entry each, where the route gets close.
         double along = 0;
-        var waters = new Dictionary<ushort, (double Length, double At, int Edge)>();
-        var parks = new Dictionary<ushort, (double Length, double At, int Edge)>();
+        var waters = new Dictionary<ushort, List<(int Edge, double At)>>();
+        var parks = new Dictionary<ushort, List<(int Edge, double At)>>();
         foreach (int e in route.Edges)
         {
-            void Note(Dictionary<ushort, (double Length, double At, int Edge)> into, ushort key)
+            void Note(Dictionary<ushort, List<(int Edge, double At)>> into, ushort key)
             {
-                var old = into.GetValueOrDefault(key, (0, along, e));
-                into[key] = (old.Item1 + graph.Length[e], old.Item2, old.Item3);
+                if (!into.TryGetValue(key, out var near)) into[key] = near = [];
+                near.Add((e, along));
             }
             if (graph.Water[e] != Graph.NoName && graph.WaterDistance[e] <= 100) Note(waters, graph.Water[e]);
             if (graph.Park[e] != Graph.NoName) Note(parks, graph.Park[e]);
             along += graph.Length[e];
         }
-        foreach (var (key, w) in waters.Where(w => w.Value.Length >= 150).OrderByDescending(w => w.Value.Length).Take(3))
-            spots.Add(At(w.Edge, graph.Names[key], $"Within 350 ft of the water for {Distance(w.Length)}", "water", w.At, w.Length));
-        foreach (var (key, p) in parks.Where(p => p.Value.Length >= 200).OrderByDescending(p => p.Value.Length).Take(3))
-            spots.Add(At(p.Edge, graph.Names[key], $"The route spends {Distance(p.Length)} here", "park", p.At, p.Length));
+        // A lake and the park around it start at the same point, so keep their markers apart, and off the start.
+        var taken = spots.Select(s => graph.Project(new GeoPoint(s.Lat, s.Lon))).Append(graph.Project(line[0])).ToList();
+        foreach (var (key, near, length) in Longest(waters, 150))
+            spots.Add(Place(near, graph.Names[key], $"Within 350 ft of the water for {Distance(length)}", "water", length));
+        foreach (var (key, near, length) in Longest(parks, 200))
+            spots.Add(Place(near, graph.Names[key], $"The route spends {Distance(length)} here", "park", length));
 
         return [.. spots.DistinctBy(s => s.Title + (s.Title.StartsWith("Public") || s.Title.StartsWith("View") ? s.Lat : 0))
             .OrderByDescending(s => s.Kind == "sight" && !s.Reason.StartsWith("Unnamed")).ThenByDescending(s => s.Length)
             .Take(8).OrderBy(s => s.At)];
 
-        Spot At(int e, string title, string reason, string kind, double at, double length)
+        IEnumerable<(ushort Key, List<(int Edge, double At)> Near, double Length)> Longest(Dictionary<ushort, List<(int Edge, double At)>> found, double least) =>
+            found.Select(f => (f.Key, f.Value, Length: f.Value.Sum(n => (double)graph.Length[n.Edge])))
+                .Where(f => f.Length >= least).OrderByDescending(f => f.Length).Take(3);
+
+        // The first point with enough room around it, or else the one with the most.
+        Spot Place(List<(int Edge, double At)> near, string title, string reason, string kind, double length)
         {
-            var p = graph.Shape[(graph.ShapeStart[e] + graph.ShapeStart[e + 1] - 1) / 2];
+            var options = near.Select(n =>
+            {
+                var p = graph.Shape[(graph.ShapeStart[n.Edge] + graph.ShapeStart[n.Edge + 1] - 1) / 2];
+                var (x, y) = graph.Project(p);
+                return (Point: p, n.At, Room: taken.Min(t => Math.Sqrt(Math.Pow(t.Item1 - x, 2) + Math.Pow(t.Item2 - y, 2))));
+            }).ToList();
+            var (p, at, _) = options.Where(o => o.Room >= SpotGap).Append(options.MaxBy(o => o.Room)).First();
+            taken.Add(graph.Project(p));
             return new Spot(title, reason, kind, p.Lat, p.Lon, at, length, null, kind == "park" ? places.Websites.GetValueOrDefault(title) : null);
         }
     }
