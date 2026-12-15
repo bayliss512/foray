@@ -3,7 +3,9 @@ import { defineConfig, devices } from '@playwright/test';
 // Runs against the built app: npm run build, then npm run e2e.
 export default defineConfig({
   testDir: 'e2e',
-  timeout: 45_000,
+  timeout: 90_000,
+  // CI machines draw the map without a graphics card, which can hold the page up for seconds.
+  expect: { timeout: 20_000 },
   workers: 2,
   use: { baseURL: 'http://localhost:5212', colorScheme: 'light', launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } },
   projects: [
