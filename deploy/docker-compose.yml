@@ -1,0 +1,40 @@
+# Foray in production: the web app and a Cloudflare Tunnel.
+# Run from this folder:   docker compose up -d --build
+# Settings come from deploy/.env (see .env.example).
+
+name: foray
+
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: src/Foray.Web/Dockerfile
+    image: foray-web:latest
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Bound to this machine only: the public comes in through the tunnel, never this port.
+    # 8082 by default, because the grocery app uses 8080 and NummyBites uses 8081.
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8082}:8080"
+    healthcheck:
+      # The runtime image has no curl, so ask with bash.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '^ok' <&3"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    # Shares the web container's network, so the tunnel's route is http://localhost:8080
+    network_mode: "service:web"
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      web:
+        condition: service_healthy

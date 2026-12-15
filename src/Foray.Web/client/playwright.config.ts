@@ -1,0 +1,17 @@
+import { defineConfig, devices } from '@playwright/test';
+
+// Runs against the built app: npm run build, then npm run e2e.
+export default defineConfig({
+  testDir: 'e2e',
+  timeout: 45_000,
+  workers: 2,
+  use: { baseURL: 'http://localhost:5212', colorScheme: 'light', launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } },
+  projects: [
+    { name: 'desktop', use: { viewport: { width: 1360, height: 860 } } },
+    { name: 'phone', use: { ...devices['Pixel 7'] } },
+  ],
+  webServer: {
+    command: 'dotnet run -c Release --project .. --no-launch-profile --urls http://localhost:5212 -- --LoopsPerMinute=1000',
+    url: 'http://localhost:5212/healthz', timeout: 90_000, reuseExistingServer: false,
+  },
+});

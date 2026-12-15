@@ -4,13 +4,17 @@
 
 Foray has three modes (Mushrooms, Berries and Scenic) and is built entirely on [Overture Maps](https://overturemaps.org/) data.
 
-<!-- RESULTS -->
+![Foray showing a 4.2 mile berry loop around Zorinsky Lake, with numbered spots and shaded woodland edge](docs/screenshots/desktop-berries.png)
+
+| Phone | Mushrooms, dark theme |
+|---|---|
+| <img src="docs/screenshots/phone-mushrooms.png" width="240" alt="Foray on a phone"> | <img src="docs/screenshots/desktop-dark.png" width="560" alt="A mushroom loop in Fontenelle Forest"> |
 
 ## Why I chose this
 
-I wanted something an average person would use, and something I'd be glad to have built whatever happened with the assessment. I like finding things outdoors, and I like a run that goes somewhere interesting. Both need the same thing: a good route through the right kind of land.
+I wanted something an average person would use, and something I'd be happy with however the assessment went. Of all the ideas, these two could help me enjoy any area I go to: a scavenging map, and a running route with sights along the way.
 
-Plain running-route planners already exist. The one I tried sent me down a road with no sidewalk. Foraging maps show where habitat is, but not how to turn it into an outing. Foray joins the two.
+Running-route planners already exist, and the one I tried sent me down a road with no sidewalk. A scavenging map on its own doesn't tell you how to spend an afternoon. Together they answer one question: *where should I go, and what will I find interesting on the way?*
 
 ## Who contributed what
 
@@ -50,6 +54,26 @@ Claude named the four places used to check the scoring (Fontenelle Forest, Zorin
 
 Overture themes used: transportation, base (land, land cover, land use, water, infrastructure), places, buildings and divisions. The basemap is also built from Overture, so no other map service is involved.
 
+## Does it work?
+
+**Scores match local knowledge.** I named areas that should score well or badly, and `pipeline/evaluate.py` checks them. Average scores, from 0 to 1:
+
+| Area | Mushrooms | Berries | Scenic |
+|---|---|---|---|
+| Fontenelle Forest | **0.65** | 0.07 | 0.55 |
+| Zorinsky Lake | 0.39 | 0.30 | 0.53 |
+| Chalco Hills | 0.19 | **0.35** | 0.34 |
+| Keystone Trail | 0.06 | 0.03 | 0.36 |
+| Downtown | 0.00 | 0.00 | 0.10 |
+| Farmland | 0.00 | 0.00 | 0.03 |
+| Residential land outside parks | 0.00 | 0.00 | 0.10 |
+
+This shows the scoring behaves as intended. It doesn't prove anything grows there.
+
+**Routes hold up.** Of 1,800 requests from random points on the network, 90% returned a true loop. The rest returned a labeled out-and-back or an explanation. Typical loops land within about 2% of the requested distance, with 3 to 5% on streets that have no mapped sidewalk. Median planning time was 80 ms on my desktop, and 95% finished within 0.7 seconds.
+
+**A trap worth knowing about:** Overture's land cover includes simplified copies for zoomed-out maps. Counting them all made downtown Omaha look 91% forested. Using only the detailed version brought it to 0%.
+
 ## Trade-offs and cuts
 
 - **Land is excluded by default.** Overture doesn't say who owns land. Foraging scores only count inside mapped parks, protected areas and recreation grounds. This misses some good spots, but is much less likely to send someone onto private property.
@@ -63,7 +87,43 @@ Overture themes used: transportation, base (land, land cover, land use, water, i
 - "No mapped sidewalk" can mean there isn't one, or that nobody has mapped it yet.
 - **Never eat anything you can't identify with certainty.** Foray can't tell you what's edible.
 
-<!-- RUN -->
+## Run it
+
+Needs the .NET 10 SDK and Node 24. The processed Omaha data is in the repository, so nothing else has to be downloaded.
+
+```bash
+cd src/Foray.Web/client && npm ci && npm run build && cd -
+dotnet run --project src/Foray.Web --no-launch-profile --urls http://localhost:5210
+```
+
+<details>
+<summary>Tests, data rebuild and deployment</summary>
+
+```bash
+# Tests
+dotnet test tests/Foray.Tests
+python -m pytest pipeline/tests
+(cd src/Foray.Web/client && npm test && npx playwright install chromium && npm run e2e)
+dotnet run -c Release --project tests/Foray.Bench     # the 1,800-request check
+
+# Rebuild the data from Overture (up to about 370 MB)
+cd pipeline && pip install -r requirements.txt
+python download.py && python build.py && python tiles.py && python evaluate.py
+python evaluate.py 41.2345,-96.1234                   # score your own spots; nothing is saved
+```
+
+Every scoring number is in [`pipeline/weights.json`](pipeline/weights.json).
+
+**Deployment:** Docker Compose behind a Cloudflare Tunnel on my Linux PC. `deploy/install-arch.sh` sets it up and `deploy/update.sh` updates it. The image also runs on any host that takes a Dockerfile (port 8080, about 125 MB of memory).
+
+| Folder | What's inside |
+|---|---|
+| `pipeline/` | Extraction, scoring and map tiles (Python, DuckDB) |
+| `src/Foray.Core/` | Route engine (C#, no dependencies) |
+| `src/Foray.Web/` | API and the map interface (ASP.NET Core, TypeScript, MapLibre) |
+| `data-check/` | The first look at the data, before anything was built |
+
+</details>
 
 ## Data and licenses
 

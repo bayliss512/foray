@@ -103,22 +103,28 @@ public sealed class Describer(Graph graph, Places places)
         int wettest = edges.MinBy(e => graph.WaterDistance[e]);
         string? park = graph.Name(graph.Park[middle]);
 
-        string title = mode == Mode.Mushrooms ? "Damp woods" : "Woodland edge";
-        string reason = mode == Mode.Mushrooms ? "Woods" : "Where woods meet shrub or grass";
-        if (WaterText(wettest) is { } water) reason += (mode == Mode.Mushrooms ? " " : ", ") + water;
-        else if (mode == Mode.Mushrooms) reason += " near a stream or wetland";
-        return new Spot(title, reason, mode == Mode.Mushrooms ? "mushrooms" : "berries", at.Lat, at.Lon, run.At, run.Length,
+        bool mushrooms = mode == Mode.Mushrooms;
+        string title = mushrooms ? "Damp woods" : "Woodland edge";
+        string reason = mushrooms ? "Woods near a stream or wetland" : "Woods meet shrub or grass here";
+        if (graph.WaterDistance[wettest] <= 100)
+        {
+            string water = WaterName(wettest);
+            title += $" by {water}";
+            string distance = Feet(graph.WaterDistance[wettest]);
+            reason = mushrooms ? $"Woods within {distance} of the water" : $"{reason}, {distance} from the water";
+        }
+        return new Spot(title, reason, mushrooms ? "mushrooms" : "berries", at.Lat, at.Lon, run.At, run.Length,
             park, park is null ? null : places.Websites.GetValueOrDefault(park));
     }
 
-    private string? WaterText(int e)
+    private string WaterName(int e)
     {
-        if (graph.WaterDistance[e] > 100) return null;
         string[] kinds = ["water", "a stream", "a river", "a lake", "a pond", "a reservoir", "an oxbow lake", "a lagoon"];
-        string name = graph.Name(graph.Water[e]) ?? kinds[Math.Min(graph.WaterKind[e], kinds.Length - 1)];
-        int d = graph.WaterDistance[e];
-        return d < 15 ? $"beside {name}" : $"about {Math.Round(d / 10.0) * 10:0} m from {name}";
+        return graph.Name(graph.Water[e]) ?? kinds[Math.Min(graph.WaterKind[e], kinds.Length - 1)];
     }
+
+    /// <summary>Rounded to 50 feet, because the map isn't more exact than that.</summary>
+    private static string Feet(double meters) => $"about {Math.Max(50, Math.Round(meters * 3.28084 / 50) * 50):0} ft";
 
     private List<Spot> Sights(Route route, List<GeoPoint> line)
     {
@@ -128,7 +134,7 @@ public sealed class Describer(Graph graph, Places places)
             var (distance, at) = Closest(line, sight);
             if (distance > SightReach) continue;
             string kind = KindText(sight.Kind);
-            spots.Add(new Spot(sight.Name ?? Capital(kind), $"{(sight.Name is null ? "Unnamed on the map" : Capital(kind))}, about {Math.Max(10, Math.Round(distance / 10) * 10):0} m from the route",
+            spots.Add(new Spot(sight.Name ?? Capital(kind), $"{(sight.Name is null ? "Unnamed on the map" : Capital(kind))}, {Feet(distance)} from the route",
                 "sight", sight.Lat, sight.Lon, at, 0, null, null));
         }
 
@@ -148,7 +154,7 @@ public sealed class Describer(Graph graph, Places places)
             along += graph.Length[e];
         }
         foreach (var (key, w) in waters.Where(w => w.Value.Length >= 150).OrderByDescending(w => w.Value.Length).Take(3))
-            spots.Add(At(w.Edge, graph.Names[key], $"Within 100 m of the water for {Distance(w.Length)}", "water", w.At, w.Length));
+            spots.Add(At(w.Edge, graph.Names[key], $"Within 350 ft of the water for {Distance(w.Length)}", "water", w.At, w.Length));
         foreach (var (key, p) in parks.Where(p => p.Value.Length >= 200).OrderByDescending(p => p.Value.Length).Take(3))
             spots.Add(At(p.Edge, graph.Names[key], $"The route spends {Distance(p.Length)} here", "park", p.At, p.Length));
 
