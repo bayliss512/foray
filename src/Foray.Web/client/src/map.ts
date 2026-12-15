@@ -136,9 +136,25 @@ export class MapView {
     pin.className = 'pin';
     pin.innerHTML = '<span>Start</span>';
     this.start = new Marker({ element: pin, anchor: 'bottom' }).setLngLat([center.lon, center.lat]).addTo(this.map);
+    this.map.on('zoom', () => this.placeLabel());
   }
 
-  setStart(p: Point) { this.start.setLngLat([p.lon, p.lat]); }
+  setStart(p: Point) { this.start.setLngLat([p.lon, p.lat]); this.placeLabel(); }
+
+  /** Put the Start label above its point, or below it when that covers less of the numbered spots. */
+  private placeLabel() {
+    const label = this.start.getElement(), { offsetWidth: w, offsetHeight: h } = label;
+    const at = this.map.project(this.start.getLngLat());
+    const covered = (top: number) => this.spots.reduce((sum, m) => {
+      const p = this.map.project(m.getLngLat()), r = m.getElement().offsetWidth / 2;
+      const x = Math.min(at.x + w / 2, p.x + r) - Math.max(at.x - w / 2, p.x - r);
+      const y = Math.min(at.y + top + h, p.y + r) - Math.max(at.y + top, p.y - r);
+      return sum + Math.max(0, x) * Math.max(0, y);
+    }, 0);
+    const below = covered(0) < covered(-h);
+    label.classList.toggle('below', below);
+    this.start.setOffset([0, below ? h : 0]);
+  }
 
   restyle(theme: Theme, mode: Mode) {
     if (theme === this.theme && mode === this.mode) return;
@@ -163,6 +179,7 @@ export class MapView {
         return marker;
       });
     }
+    this.placeLabel();
     this.draw();
     if (plan && fit) this.fit();
   }

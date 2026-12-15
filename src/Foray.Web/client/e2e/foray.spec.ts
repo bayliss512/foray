@@ -40,6 +40,19 @@ test('changes mode, distance and route', async ({ page }) => {
   await expect(page.locator('.cautions')).toHaveCount(0);
 });
 
+test('the Start label leaves numbered spots readable', async ({ page }) => {
+  await page.goto('/');
+  await settled(page);
+  await page.getByRole('radio', { name: 'Scenic' }).check();
+  await expect(heading(page)).toHaveText(/scenic/);
+  await draw(page);
+  const label = (await page.locator('.pin span').boundingBox())!;
+  for (const spot of await page.locator('.spot-pin').all()) {
+    const b = (await spot.boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2;
+    expect(x > label.x && x < label.x + label.width && y > label.y && y < label.y + label.height).toBe(false);
+  }
+});
+
 test('searches by keyboard and shares the result', async ({ page }) => {
   await page.goto('/');
   await settled(page);

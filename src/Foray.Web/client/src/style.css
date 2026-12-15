@@ -146,6 +146,8 @@ footer details p { margin-top: .5rem; font-size: .95rem; }
 .pin { pointer-events: none; z-index: 2; padding-bottom: 8px; }
 .pin span { display: block; position: relative; padding: .2rem .6rem; background: var(--ink); color: var(--paper); border-radius: 4px; font: 600 .85rem/1.4 var(--sans); }
 .pin span::after { content: ''; position: absolute; left: 50%; bottom: -7px; translate: -50% 0; border: 7px solid transparent; border-bottom: 0; border-top-color: var(--ink); }
+.pin.below { padding: 8px 0 0; }
+.pin.below span::after { bottom: auto; top: -7px; rotate: 180deg; }
 .maplibregl-map { font-family: var(--sans) !important; }
 .maplibregl-ctrl-group { background: var(--card) !important; }
 .maplibregl-ctrl-group button { width: 40px !important; height: 40px !important; }

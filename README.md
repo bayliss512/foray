@@ -4,6 +4,8 @@
 
 Foray has three modes (Mushrooms, Berries and Scenic) and is built entirely on [Overture Maps](https://overturemaps.org/) data.
 
+**Try it: [foray.ashleybayliss.com](https://foray.ashleybayliss.com/)**
+
 ![Foray showing a 4.2 mile berry loop around Zorinsky Lake, with numbered spots and shaded woodland edge](docs/screenshots/desktop-berries.png)
 
 | Phone | Mushrooms, dark theme |
@@ -114,7 +116,7 @@ python evaluate.py 41.2345,-96.1234                   # score your own spots; no
 
 Every scoring number is in [`pipeline/weights.json`](pipeline/weights.json).
 
-**Deployment:** Docker Compose behind a Cloudflare Tunnel on my Linux PC. `deploy/install-arch.sh` sets it up and `deploy/update.sh` updates it. The image also runs on any host that takes a Dockerfile (port 8080, about 125 MB of memory).
+**Deployment:** Docker Compose behind a Cloudflare Tunnel on my Linux PC. Copy `deploy/.env.example` to `deploy/.env`, add the tunnel token, and run `docker compose up -d --build` in `deploy/`. `deploy/update.sh` pulls and rebuilds. `deploy/install-arch.sh` wraps those steps for a fresh Arch machine, but I haven't used it: Docker was already set up on mine. The image also runs on any host that takes a Dockerfile (port 8080, about 125 MB of memory).
 
 | Folder | What's inside |
 |---|---|
