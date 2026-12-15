@@ -1,0 +1,28 @@
+{
+  "_about": "Every number behind Foray's scores. Distances are meters. Scores run from 0 to 1. Re-run build.py after a change.",
+  "sample_every": 25,
+  "mushrooms": {
+    "_why": "Woods matter most; damp woods near a stream, river or wetland matter more.",
+    "wood_within": 20,
+    "water_within": 100,
+    "dry_wood": 0.35,
+    "wood_near_water": 1.0
+  },
+  "berries": {
+    "_why": "Brambles and berry shrubs favor sunny edges where woods meet shrub or grass.",
+    "wood_within": 30,
+    "open_within": 30,
+    "edge": 0.8,
+    "mapped_scrub_bonus": 0.2
+  },
+  "scenic": {
+    "_why": "Added together and capped at 1.",
+    "water_within": 100,
+    "water": 0.3,
+    "park": 0.2,
+    "trees": 0.2,
+    "off_street": 0.15,
+    "sight_within": 120,
+    "sight": 0.25
+  }
+}

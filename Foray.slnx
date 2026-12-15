@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Foray.Core/Foray.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Foray.Bench/Foray.Bench.csproj" />
+  </Folder>
+</Solution>

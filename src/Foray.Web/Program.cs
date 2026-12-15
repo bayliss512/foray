@@ -1,0 +1,137 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
+using Foray.Core;
+using Foray.Web;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.ResponseCompression;
+using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.FileProviders;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.ConfigureKestrel(o => { o.AddServerHeader = false; o.Limits.MaxRequestBodySize = 16 * 1024; });
+
+string data = FindData(builder.Configuration["DataPath"], builder.Environment.ContentRootPath);
+var graph = Graph.Load(Path.Combine(data, "graph.bin"));
+var places = Places.Load(Path.Combine(data, "places.json"));
+var meta = JsonSerializer.Deserialize<Meta>(File.ReadAllText(Path.Combine(data, "meta.json")), JsonSerializerOptions.Web)!;
+
+builder.Services.AddSingleton(graph).AddSingleton(places).AddSingleton(meta);
+builder.Services.AddSingleton(new LoopFinder(graph)).AddSingleton<Describer>().AddSingleton<Planner>();
+builder.Services.AddSingleton<IMemoryCache>(_ => new MemoryCache(new MemoryCacheOptions { SizeLimit = 2000 }));
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
+builder.Services.AddProblemDetails();
+builder.Services.AddResponseCompression(o =>
+{
+    o.EnableForHttps = true;
+    o.MimeTypes = [.. ResponseCompressionDefaults.MimeTypes, "application/gpx+xml", "image/svg+xml"];
+});
+// The Cloudflare Tunnel is the only way in, so its forwarded headers can be trusted.
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Clear();
+});
+int perMinute = builder.Configuration.GetValue("LoopsPerMinute", 40);
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.OnRejected = async (c, cancel) =>
+    {
+        c.HttpContext.Response.Headers.RetryAfter = "30";
+        await c.HttpContext.Response.WriteAsJsonAsync(new { code = "busy", detail = "That's a lot of routes at once. Try again in half a minute." }, cancel);
+    };
+    o.AddPolicy("loops", http => RateLimitPartition.GetSlidingWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new SlidingWindowRateLimiterOptions { PermitLimit = perMinute, Window = TimeSpan.FromMinutes(1), SegmentsPerWindow = 6 }));
+});
+
+var app = builder.Build();
+app.UseForwardedHeaders();
+app.UseExceptionHandler();
+app.Use((http, next) =>
+{
+    var h = http.Response.Headers;
+    h.XContentTypeOptions = "nosniff";
+    h.XFrameOptions = "DENY";
+    h["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    h["Permissions-Policy"] = "geolocation=(self), camera=(), microphone=()";
+    // MapLibre runs its worker from a blob and sets inline styles on map elements.
+    h.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; " +
+        "connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
+    return next();
+});
+app.UseResponseCompression();
+app.UseRateLimiter();
+
+app.UseDefaultFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    ContentTypeProvider = Types(),
+    OnPrepareResponse = c => c.Context.Response.Headers.CacheControl =
+        c.Context.Request.Path.StartsWithSegments("/assets") ? "public, max-age=31536000, immutable"
+        : c.Context.Request.Path.StartsWithSegments("/glyphs") ? "public, max-age=604800" : "no-cache",
+});
+
+// Static file handling answers range requests, which is how the map reads single tiles out of one file.
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new PhysicalFileProvider(data),
+    RequestPath = "/map",
+    ContentTypeProvider = new FileExtensionContentTypeProvider(new Dictionary<string, string> { [".pmtiles"] = "application/vnd.pmtiles" }),
+    OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "public, max-age=86400",
+});
+
+app.MapGet("/healthz", () => Results.Text("ok"));
+app.MapGet("/api/meta", () => meta);
+app.MapGet("/api/search", (string? q, Planner planner) => planner.Search(q is { Length: > 80 } ? q[..80] : q ?? ""));
+
+app.MapPost("/api/loops", async (LoopRequest request, Planner planner, CancellationToken cancel) =>
+{
+    var errors = Planner.Validate(request, out var mode);
+    if (errors.Count > 0) return Results.ValidationProblem(errors);
+    try { return Results.Ok(await planner.Plan(request, mode, cancel)); }
+    catch (CannotPlan e) { return Sorry(e); }
+}).RequireRateLimiting("loops");
+
+// A POST, like planning, so that start points never end up in an access log.
+app.MapPost("/api/gpx", async (LoopRequest request, int? route, Planner planner, CancellationToken cancel) =>
+{
+    var errors = Planner.Validate(request, out var parsed);
+    if (errors.Count > 0) return Results.ValidationProblem(errors);
+    try
+    {
+        var plan = await planner.Plan(request, parsed, cancel);
+        var chosen = plan.Routes[Math.Clamp(route ?? 0, 0, plan.Routes.Count - 1)];
+        string name = $"Foray {parsed.ToString().ToLowerInvariant()} {chosen.Length / Planner.MetersPerMile:0.0} mi";
+        return Results.File(System.Text.Encoding.UTF8.GetBytes(Gpx.Write(name, chosen)), "application/gpx+xml", name.Replace(' ', '-') + ".gpx");
+    }
+    catch (CannotPlan e) { return Sorry(e); }
+}).RequireRateLimiting("loops");
+
+app.MapFallback("/api/{**rest}", () => Results.NotFound());
+app.Run();
+
+static IResult Sorry(CannotPlan e) => Results.Problem(e.Message, statusCode: StatusCodes.Status422UnprocessableEntity,
+    title: "No route from there", extensions: new Dictionary<string, object?> { ["code"] = e.Code, ["suggestions"] = e.Suggestions });
+
+static FileExtensionContentTypeProvider Types()
+{
+    var types = new FileExtensionContentTypeProvider();
+    types.Mappings[".pbf"] = "application/x-protobuf";
+    types.Mappings[".webmanifest"] = "application/manifest+json";
+    return types;
+}
+
+// In the container the data sits beside the app; in development it's at the top of the repository.
+static string FindData(string? configured, string root)
+{
+    if (!string.IsNullOrEmpty(configured)) return Path.GetFullPath(configured);
+    for (var dir = new DirectoryInfo(root); dir is not null; dir = dir.Parent)
+        if (File.Exists(Path.Combine(dir.FullName, "data", "graph.bin"))) return Path.Combine(dir.FullName, "data");
+    throw new FileNotFoundException("data/graph.bin not found. Run pipeline/build.py, or set DataPath.");
+}
+
+public partial class Program;

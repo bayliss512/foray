@@ -1,0 +1,238 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Xml.Linq;
+
+namespace Foray.Core;
+
+public sealed record PlaceEntry(string? Name, string Kind, double Lat, double Lon, double Value = 0);
+
+public sealed record Places(PlaceEntry[] Search, PlaceEntry[] Sights, PlaceEntry[] Stops,
+    Dictionary<string, string> Websites, Dictionary<string, PlaceEntry[]> Starts)
+{
+    public static Places Load(string path) =>
+        JsonSerializer.Deserialize<Places>(File.ReadAllText(path), JsonSerializerOptions.Web)!;
+}
+
+/// <summary>Something worth noticing on a route, with the reason it was picked.</summary>
+public sealed record Spot(string Title, string Reason, string Kind, double Lat, double Lon, double At, double Length, string? Park, string? Website);
+
+public sealed record Leg(string Name, double Length);
+
+public sealed record Description(
+    double Length, double TrailShare, double SidewalkShare, double StreetShare, double BareLength, double RepeatedShare,
+    double HabitatLength, bool IsLoop, IReadOnlyList<Spot> Spots, IReadOnlyList<PlaceEntry> Stops,
+    IReadOnlyList<Leg> Legs, IReadOnlyList<string> Parks, IReadOnlyList<GeoPoint> Line);
+
+/// <summary>Turns a route into facts and plain-language reasons.</summary>
+public sealed class Describer(Graph graph, Places places)
+{
+    private const float GoodMushrooms = 0.6f, GoodBerries = 0.5f;
+    private const double SightReach = 120, StopReach = 150, LongestSpot = 600;
+
+    public static float Good(Mode mode) => mode == Mode.Berries ? GoodBerries : GoodMushrooms;
+
+    public Description Describe(Route route, Mode mode)
+    {
+        double Sum(Func<int, bool> where) => route.Edges.Where(where).Sum(e => graph.Length[e]);
+        double Share(WayKind kind) => Sum(e => graph.Kind[e] == kind) / route.Length;
+
+        var line = Line(route);
+        var spots = mode == Mode.Scenic ? Sights(route, line) : Habitat(route, mode);
+        double habitat = mode == Mode.Scenic ? 0
+            : route.Edges.Distinct().Where(e => graph.Score[(int)mode][e] >= Good(mode)).Sum(e => graph.Length[e]);
+        var parks = route.Edges.Where(e => graph.Park[e] != Graph.NoName).GroupBy(e => graph.Park[e])
+            .Select(g => (Name: graph.Names[g.Key], Length: g.Sum(e => graph.Length[e]))).Where(p => p.Length >= 100)
+            .OrderByDescending(p => p.Length).Select(p => p.Name).Take(5).ToList();
+
+        return new Description(route.Length, Share(WayKind.Trail), Share(WayKind.Sidewalk), Share(WayKind.Street),
+            route.Bare, route.Repeated, habitat, route.IsLoop, spots, Stops(line), Legs(route), parks, line);
+    }
+
+    private List<GeoPoint> Line(Route route)
+    {
+        var line = new List<GeoPoint>();
+        for (int i = 0; i < route.Edges.Count; i++)
+        {
+            int e = route.Edges[i];
+            var shape = graph.Shape.AsSpan(graph.ShapeStart[e], graph.ShapeStart[e + 1] - graph.ShapeStart[e]).ToArray();
+            if (graph.From[e] != route.Nodes[i]) Array.Reverse(shape);
+            foreach (var p in shape)
+                if (line.Count == 0 || line[^1] != p) line.Add(p);
+        }
+        return line;
+    }
+
+    /// <summary>Stretches of good habitat, best first choice, returned in walking order.</summary>
+    private List<Spot> Habitat(Route route, Mode mode)
+    {
+        var score = graph.Score[(int)mode];
+        var runs = new List<(int Start, int End, double At, double Length)>();
+        var seen = new HashSet<int>();
+        double along = 0, begin = 0, gap = 0, good = 0;
+        int first = -1, last = -1;
+        void Close()
+        {
+            if (first >= 0 && good >= 60) runs.Add((first, last, begin + good / 2, good));
+            first = -1; good = 0; gap = 0;
+        }
+        for (int i = 0; i < route.Edges.Count; i++)
+        {
+            int e = route.Edges[i];
+            float length = graph.Length[e];
+            if (seen.Add(e) && score[e] >= Good(mode))
+            {
+                if (first >= 0 && (good + length > LongestSpot || graph.Park[e] != graph.Park[route.Edges[first]])) Close();
+                if (first < 0) { first = i; begin = along; }
+                last = i; good += length; gap = 0;
+            }
+            else if (first >= 0 && (gap += length) > 60) Close();
+            along += length;
+        }
+        Close();
+
+        double Worth((int Start, int End, double At, double Length) r) =>
+            Enumerable.Range(r.Start, r.End - r.Start + 1).Sum(i => score[route.Edges[i]] * graph.Length[route.Edges[i]]);
+        return [.. runs.OrderByDescending(Worth).Take(6).OrderBy(r => r.Start).Select(r => HabitatSpot(route, mode, r))];
+    }
+
+    private Spot HabitatSpot(Route route, Mode mode, (int Start, int End, double At, double Length) run)
+    {
+        var edges = Enumerable.Range(run.Start, run.End - run.Start + 1).Select(i => route.Edges[i]).ToList();
+        int middle = edges[edges.Count / 2];
+        var at = graph.Shape[(graph.ShapeStart[middle] + graph.ShapeStart[middle + 1] - 1) / 2];
+        int wettest = edges.MinBy(e => graph.WaterDistance[e]);
+        string? park = graph.Name(graph.Park[middle]);
+
+        string title = mode == Mode.Mushrooms ? "Damp woods" : "Woodland edge";
+        string reason = mode == Mode.Mushrooms ? "Woods" : "Where woods meet shrub or grass";
+        if (WaterText(wettest) is { } water) reason += (mode == Mode.Mushrooms ? " " : ", ") + water;
+        else if (mode == Mode.Mushrooms) reason += " near a stream or wetland";
+        return new Spot(title, reason, mode == Mode.Mushrooms ? "mushrooms" : "berries", at.Lat, at.Lon, run.At, run.Length,
+            park, park is null ? null : places.Websites.GetValueOrDefault(park));
+    }
+
+    private string? WaterText(int e)
+    {
+        if (graph.WaterDistance[e] > 100) return null;
+        string[] kinds = ["water", "a stream", "a river", "a lake", "a pond", "a reservoir", "an oxbow lake", "a lagoon"];
+        string name = graph.Name(graph.Water[e]) ?? kinds[Math.Min(graph.WaterKind[e], kinds.Length - 1)];
+        int d = graph.WaterDistance[e];
+        return d < 15 ? $"beside {name}" : $"about {Math.Round(d / 10.0) * 10:0} m from {name}";
+    }
+
+    private List<Spot> Sights(Route route, List<GeoPoint> line)
+    {
+        var spots = new List<Spot>();
+        foreach (var sight in places.Sights)
+        {
+            var (distance, at) = Closest(line, sight);
+            if (distance > SightReach) continue;
+            string kind = KindText(sight.Kind);
+            spots.Add(new Spot(sight.Name ?? Capital(kind), $"{(sight.Name is null ? "Unnamed on the map" : Capital(kind))}, about {Math.Max(10, Math.Round(distance / 10) * 10):0} m from the route",
+                "sight", sight.Lat, sight.Lon, at, 0, null, null));
+        }
+
+        // Water and parks are sights too. One entry each, where the route first gets close.
+        double along = 0;
+        var waters = new Dictionary<ushort, (double Length, double At, int Edge)>();
+        var parks = new Dictionary<ushort, (double Length, double At, int Edge)>();
+        foreach (int e in route.Edges)
+        {
+            void Note(Dictionary<ushort, (double Length, double At, int Edge)> into, ushort key)
+            {
+                var old = into.GetValueOrDefault(key, (0, along, e));
+                into[key] = (old.Item1 + graph.Length[e], old.Item2, old.Item3);
+            }
+            if (graph.Water[e] != Graph.NoName && graph.WaterDistance[e] <= 100) Note(waters, graph.Water[e]);
+            if (graph.Park[e] != Graph.NoName) Note(parks, graph.Park[e]);
+            along += graph.Length[e];
+        }
+        foreach (var (key, w) in waters.Where(w => w.Value.Length >= 150).OrderByDescending(w => w.Value.Length).Take(3))
+            spots.Add(At(w.Edge, graph.Names[key], $"Within 100 m of the water for {Distance(w.Length)}", "water", w.At, w.Length));
+        foreach (var (key, p) in parks.Where(p => p.Value.Length >= 200).OrderByDescending(p => p.Value.Length).Take(3))
+            spots.Add(At(p.Edge, graph.Names[key], $"The route spends {Distance(p.Length)} here", "park", p.At, p.Length));
+
+        return [.. spots.DistinctBy(s => s.Title + (s.Title.StartsWith("Public") || s.Title.StartsWith("View") ? s.Lat : 0))
+            .OrderByDescending(s => s.Kind == "sight" && !s.Reason.StartsWith("Unnamed")).ThenByDescending(s => s.Length)
+            .Take(8).OrderBy(s => s.At)];
+
+        Spot At(int e, string title, string reason, string kind, double at, double length)
+        {
+            var p = graph.Shape[(graph.ShapeStart[e] + graph.ShapeStart[e + 1] - 1) / 2];
+            return new Spot(title, reason, kind, p.Lat, p.Lon, at, length, null, kind == "park" ? places.Websites.GetValueOrDefault(title) : null);
+        }
+    }
+
+    private static string Distance(double meters) => (meters / 1609.344).ToString("0.0", CultureInfo.InvariantCulture) + " mi";
+    private static string Capital(string s) => char.ToUpperInvariant(s[0]) + s[1..];
+    private static string KindText(string kind) => kind switch
+    {
+        "artwork" or "street_art" => "public art", "sculpture_statue" => "sculpture", "observation" => "observation tower",
+        "childrens_museum" => "children's museum", _ => kind.Replace('_', ' '),
+    };
+
+    private List<PlaceEntry> Stops(List<GeoPoint> line) =>
+        [.. places.Stops.Select(s => (Stop: s, Near: Closest(line, s))).Where(x => x.Near.Distance <= StopReach)
+            .GroupBy(x => x.Stop.Kind).SelectMany(g => g.OrderBy(x => x.Near.Distance).Take(4)).OrderBy(x => x.Near.At).Select(x => x.Stop)];
+
+    private (double Distance, double At) Closest(List<GeoPoint> line, PlaceEntry place)
+    {
+        var (x, y) = graph.Project(new GeoPoint(place.Lat, place.Lon));
+        double best = double.MaxValue, bestAt = 0, along = 0;
+        var (ax, ay) = graph.Project(line[0]);
+        for (int i = 1; i < line.Count; i++)
+        {
+            var (bx, by) = graph.Project(line[i]);
+            double dx = bx - ax, dy = by - ay, size = Math.Sqrt(dx * dx + dy * dy);
+            double t = size == 0 ? 0 : Math.Clamp(((x - ax) * dx + (y - ay) * dy) / (size * size), 0, 1);
+            double d = Math.Sqrt(Math.Pow(ax + t * dx - x, 2) + Math.Pow(ay + t * dy - y, 2));
+            if (d < best) { best = d; bestAt = along + t * size; }
+            along += size;
+            (ax, ay) = (bx, by);
+        }
+        return (best, bestAt);
+    }
+
+    /// <summary>The route in words: named streets and trails in order, with short connections folded in.</summary>
+    private List<Leg> Legs(Route route)
+    {
+        var legs = new List<Leg>();
+        foreach (int e in route.Edges)
+        {
+            string name = graph.Name(graph.Way[e]) ?? graph.Kind[e] switch
+            {
+                WayKind.Trail => graph.Name(graph.Park[e]) is { } park ? $"Paths in {park}" : "Unnamed path",
+                WayKind.Sidewalk => "Sidewalk", _ => "Unnamed street",
+            };
+            if (legs.Count > 0 && legs[^1].Name == name) legs[^1] = legs[^1] with { Length = legs[^1].Length + graph.Length[e] };
+            else legs.Add(new Leg(name, graph.Length[e]));
+        }
+        var merged = new List<Leg>();
+        foreach (var leg in legs)
+        {
+            if (merged.Count > 0 && (leg.Length < 80 || merged[^1].Name == leg.Name))
+                merged[^1] = merged[^1] with { Length = merged[^1].Length + leg.Length };
+            else merged.Add(leg);
+        }
+        return merged;
+    }
+}
+
+public static class Gpx
+{
+    public static string Write(string name, Description route)
+    {
+        XNamespace ns = "http://www.topografix.com/GPX/1/1";
+        XAttribute[] At(double lat, double lon) =>
+            [new("lat", lat.ToString("F6", CultureInfo.InvariantCulture)), new("lon", lon.ToString("F6", CultureInfo.InvariantCulture))];
+        var doc = new XDocument(new XDeclaration("1.0", "utf-8", null),
+            new XElement(ns + "gpx", new XAttribute("version", "1.1"), new XAttribute("creator", "Foray"),
+                new XElement(ns + "metadata", new XElement(ns + "name", name),
+                    new XElement(ns + "copyright", new XAttribute("author", "OpenStreetMap contributors, Overture Maps Foundation"),
+                        new XElement(ns + "license", "https://opendatacommons.org/licenses/odbl/1-0/"))),
+                route.Spots.Select(s => new XElement(ns + "wpt", At(s.Lat, s.Lon), new XElement(ns + "name", s.Title), new XElement(ns + "desc", s.Reason))),
+                new XElement(ns + "trk", new XElement(ns + "name", name),
+                    new XElement(ns + "trkseg", route.Line.Select(p => new XElement(ns + "trkpt", At(p.Lat, p.Lon)))))));
+        return doc.Declaration + Environment.NewLine + doc;
+    }
+}

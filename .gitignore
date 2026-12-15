@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+.pytest_cache/
+data-check/data/
+pipeline/cache/
+bin/
+obj/
+.vs/
+node_modules/
+src/Foray.Web/wwwroot/
+TestResults/
+.env
+*.log
+test-results/

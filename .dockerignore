@@ -1,0 +1,10 @@
+**/bin
+**/obj
+**/node_modules
+**/.venv
+.git
+data-check
+pipeline
+tests
+src/Foray.Web/wwwroot
+deploy/.env

@@ -1,0 +1,20 @@
+{
+  "release": "2026-11-18.0",
+  "area": "Douglas and Sarpy counties, Nebraska",
+  "bounds": [
+    -96.47072,
+    40.98971,
+    -95.83434,
+    41.41026
+  ],
+  "nodes": 148688,
+  "edges": 197671,
+  "kilometers": 12467,
+  "trailKilometers": 1367,
+  "sights": 266,
+  "droppedKilometers": {
+    "private or closed to walkers": 784,
+    "driveways and parking aisles": 2464,
+    "isolated scraps": 1011
+  }
+}
