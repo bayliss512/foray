@@ -2,7 +2,7 @@ import type { Geography, Guide, Region, Species } from './api';
 import { el } from './dom';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const USE: Record<Species['use'], string> = { eaten: 'Often eaten', caution: 'Eaten with care', inedible: 'Not eaten', poisonous: 'Poisonous', deadly: 'Can be deadly' };
+export const USE: Record<Species['use'], string> = { eaten: 'Often eaten', caution: 'Eaten with care', inedible: 'Not eaten', poisonous: 'Poisonous', deadly: 'Can be deadly' };
 const COLOR: Record<string, string> = {
   northeast: '#4f86c6', southeast: '#d98032', midwest: '#5fa55a', plains: '#d9b53a', texoma: '#8f9a3a', rockies: '#9a6fb8', southwest: '#cf5f4b', northwest: '#2f9c95', california: '#c9699a', alaska: '#7a8fa6', hawaii: '#b8862f',
 };
@@ -13,6 +13,24 @@ const LABEL_AT: Record<string, [number, number]> = {
 
 const sought = (s: Species) => s.use === 'eaten' || s.use === 'caution';
 const inSeason = (s: Species, region: string, month: number) => !!s.regions[region]?.months.includes(month);
+
+/** Words with accents, punctuation and plural endings evened out, so "lions mane" finds "Lion's mane". */
+const words = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f'’ʻ]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  .map((w) => w.replace(/(?<=..)s$/, '').replace(/(?<=...)(ie?|y)$/, ''));
+
+/** Guide entries whose common or scientific name has these words. "Sure" ones match whole words, not just the start of one. */
+export function findSpecies(guide: Guide, query: string): { species: Species; sure: boolean }[] {
+  let asked = words(query);
+  if (asked.length > 1 && asked.at(-1) === 'mushroom') asked = asked.slice(0, -1);
+  if (!asked.length) return [];
+  const part = ` ${asked.join(' ')}`, whole = `${part} `;
+  return guide.species.flatMap((species) => {
+    const text = [species.name, species.latin, species.photo.shows].map((n) => ` ${words(n).join(' ')} `);
+    if (!text.some((t) => t.includes(part))) return [];
+    const rank = text[0].startsWith(whole) ? 0 : text.some((t) => t.includes(whole)) ? 1 : 2;
+    return [{ species, sure: rank < 2, rank }];
+  }).sort((a, b) => a.rank - b.rank).map(({ species, sure }) => ({ species, sure }));
+}
 
 /** State outlines and region names for the map, colored and captioned from the guide. */
 export function regionLayers(geo: Geography, guide: Guide, month: number) {
@@ -61,6 +79,20 @@ export class GuidePanel {
     this.draw();
   }
 
+  /** Open one entry. If it isn't listed in this region, go to where it's seen most and return that region. */
+  reveal(s: Species): Region | null {
+    const moved = !s.regions[this.region];
+    if (moved) this.region = Object.entries(s.regions).sort(([, a], [, b]) => b.seen - a.seen)[0][0];
+    this.group = s.group;
+    this.now = false;
+    this.open = s.id;
+    this.draw();
+    const entry = this.into.querySelector<HTMLElement>('.species details[open]')!;
+    entry.scrollIntoView({ block: 'start' });
+    entry.querySelector('summary')!.focus({ preventScroll: true });
+    return moved ? this.guide.regions.find((r) => r.id === this.region)! : null;
+  }
+
   private draw() {
     const { region, group, month } = this, name = this.guide.regions.find((r) => r.id === region)!;
     const here = this.guide.species.filter((s) => s.group === group && s.regions[region]);
@@ -88,6 +120,7 @@ export class GuidePanel {
     // The large photo is fetched only when its entry opens. Browsers load even "lazy" images inside closed entries.
     const photo = el('img', { alt: `${s.photo.shows}, one example`, width: String(s.photo.width), height: String(s.photo.height), decoding: 'async' });
     const details = el('details', { ...(this.open === s.id && { open: '' }), toggle: () => {
+      if (!details.isConnected) return;  // the list was redrawn before this event arrived
       if (!details.open) { if (this.open === s.id) this.open = ''; return; }
       this.open = s.id;
       photo.src = `/map/photos/${s.id}.webp`;
@@ -99,7 +132,7 @@ export class GuidePanel {
         el('span', { class: `use ${s.use}` }, USE[s.use])),
       el('figure', {},
         photo,
-        el('figcaption', {}, el('em', {}, s.photo.shows), '. One example: color and shape vary with age and weather. ',
+        el('figcaption', {}, el('em', {}, s.photo.shows), '. One example: color and shape vary with age and weather, so a photo is not enough to identify a find. ',
           el('a', { href: s.photo.source, target: '_blank', rel: 'noopener noreferrer' }, `Photo: ${s.photo.by}`), ', public domain.')),
       el('dl', {},
         el('dt', {}, 'When'), el('dd', {}, `${spans(months)}${current ? ', so now' : ''}`),

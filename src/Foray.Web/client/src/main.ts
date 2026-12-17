@@ -5,7 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 import * as api from './api';
 import { $, action, el, toast } from './dom';
-import { GuidePanel, regionLayers, regionOf } from './guide';
+import { findSpecies, GuidePanel, regionLayers, regionOf } from './guide';
 import { drawBadges, icon, type IconName } from './icons';
 import { calm, MapView, type Role, type Thing } from './map';
 import { closeMenu, openMenu } from './menu';
@@ -366,7 +366,13 @@ placeSearch(searchBox, $('find-matches'), { pick: (p) => {
   $('find-clear').hidden = false;
   map?.goTo(p, p.kind === 'town' || /national (park|forest|grassland)|wilderness/i.test(p.name ?? '') ? 11 : 14);
   placeCard(p);
-} });
+}, guide: { find: (text) => (book ? findSpecies(book, text) : []), pick: (s) => {
+  $('find-clear').hidden = false;
+  map?.closeCard();
+  openPanel('guide', false);
+  const region = guide.reveal(s);
+  if (region) toast(`The guide doesn't list that here. Showing ${region.name}, where it's seen most.`);
+} } });
 searchBox.addEventListener('input', () => { $('find-clear').hidden = !searchBox.value; });
 $('find-clear').addEventListener('click', () => { searchBox.value = ''; $('find-clear').hidden = true; map?.closeCard(); searchBox.focus(); });
 $('search').addEventListener('submit', (e) => e.preventDefault());

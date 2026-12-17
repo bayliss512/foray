@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { spans } from './guide';
+import type { Guide } from './api';
+import { findSpecies, spans } from './guide';
 import { eligible, never } from './national';
 import { phone } from './results';
 import { duration, fromQuery, miles, newTrip, percentages, toQuery } from './state';
@@ -42,6 +43,28 @@ describe('wording', () => {
   it('formats US phone numbers and leaves others alone', () => {
     expect(phone('+14025551234')).toBe('(402) 555-1234');
     expect(phone('+442071234567')).toBe('+442071234567');
+  });
+});
+
+describe('finding guide entries by name', () => {
+  const entry = (id: string, name: string, latin: string) => ({ id, name, latin, photo: { shows: latin } });
+  const guide = { species: [entry('false-morel', 'False morels', 'Gyromitra'), entry('morel', 'Morels', 'Morchella'), entry('lion', "Lion's mane and kin", 'Hericium'),
+    entry('oyster', 'Oyster mushrooms', 'Pleurotus'), entry('chicken', 'Chicken of the woods', 'Laetiporus'), entry('blackberry', 'Wild blackberries', 'Rubus'), entry('akala', 'ʻĀkala (Hawaiian raspberry)', 'Rubus hawaiensis')] } as unknown as Guide;
+  const ids = (q: string) => findSpecies(guide, q).map((m) => m.species.id);
+  it('puts the closest name first', () => expect(ids('morel')).toEqual(['morel', 'false-morel']));
+  it('forgives plurals, punctuation, accents and an extra "mushroom"', () => {
+    for (const q of ['lions mane', "Lion's mane", 'lions mane mushroom']) expect(ids(q)).toEqual(['lion']);
+    for (const q of ['blackberry', 'blackberri', 'blackberries']) expect(ids(q)).toEqual(['blackberry']);
+    expect(ids('akala')).toEqual(['akala']);
+    expect(ids('morel mushrooms')).toEqual(['morel', 'false-morel']);
+  });
+  it('finds scientific names, and only from the start of a word', () => {
+    expect(ids('pleurotus')).toEqual(['oyster']);
+    for (const q of ['orel', '', '  ', '?']) expect(ids(q)).toEqual([]);
+  });
+  it('is not sure about half a word, which may be a town', () => {
+    expect(findSpecies(guide, 'chic')[0].sure).toBe(false);
+    expect(findSpecies(guide, 'chicken')[0].sure).toBe(true);
   });
 });
 

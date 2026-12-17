@@ -112,6 +112,9 @@ main { position: fixed; inset: 0; }
 .matches li[aria-selected='true'], .matches li[role]:hover { background: var(--sunk); }
 .matches .none { color: var(--soft); cursor: default; }
 .matches small { white-space: nowrap; }
+.matches .use { align-self: center; padding: 0; }
+.matches img { align-self: center; flex: none; object-fit: cover; margin: -.2rem 0; border-radius: 4px; }
+.matches img + span { flex: 1; min-width: 0; }
 
 /* The panel */
 .panel { position: absolute; left: 72px; top: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; width: 380px; background: var(--paper); box-shadow: var(--shadow); }

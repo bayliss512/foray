@@ -216,6 +216,30 @@ test('searches the whole country, and says where routes stop', async ({ page }) 
   await expect(page.getByRole('combobox', { name: 'Region' })).toHaveValue('southeast');
 });
 
+test('finds mushrooms by name and opens them in the guide', async ({ page }) => {
+  await open(page);
+  const box = page.getByRole('combobox', { name: 'Search the map' });
+  await box.fill('lions mane');
+  await expect(page.getByRole('option').first()).toContainText("Lion's mane and kin");
+  await box.press('Enter');
+  const entry = page.locator('.species details[open]');
+  await expect(entry.locator('summary')).toContainText("Lion's mane and kin");
+  await expect(entry.locator('summary')).toBeInViewport();
+  await expect(entry.locator('summary')).toBeFocused();
+  await expect(page.getByRole('combobox', { name: 'Region' })).toHaveValue('plains');
+  // Not listed around Omaha, so the guide goes where it is.
+  await box.fill('death cap');
+  await expect(page.getByRole('option').first()).toContainText('Can be deadly');
+  await page.getByRole('option').first().click();
+  await expect(entry.locator('summary')).toContainText('Death cap');
+  await expect(page.getByRole('combobox', { name: 'Region' })).not.toHaveValue('plains');
+  await expect(page.locator('#toast')).toContainText("doesn't list that here");
+  // Half a word may be a town, so places stay first.
+  await box.fill('chic');
+  await expect(page.getByRole('option').filter({ hasText: 'Chicken of the woods' })).toBeVisible();
+  await expect(page.getByRole('option').first()).not.toContainText('Chicken');
+});
+
 test('shares a route by link', async ({ page }) => {
   await openRoute(page, `${ZORINSKY}&via=41.2166,-96.1755`);
   const before = await heading(page).textContent();
