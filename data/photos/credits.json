@@ -397,5 +397,160 @@
   "width": 720,
   "height": 720,
   "source": "https://www.inaturalist.org/observations/298587568"
+ },
+ "truffle-west": {
+  "shows": "Tuber oregonense",
+  "by": "Deniz Wilson",
+  "width": 720,
+  "height": 540,
+  "source": "https://www.inaturalist.org/observations/253829723",
+  "unconfirmed": true
+ },
+ "earthball": {
+  "shows": "Scleroderma cepa",
+  "by": "Kat",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/180830029"
+ },
+ "chaga": {
+  "shows": "Inonotus obliquus",
+  "by": "Trix Niernberger",
+  "width": 720,
+  "height": 455,
+  "source": "https://www.inaturalist.org/observations/100161503"
+ },
+ "beefsteak": {
+  "shows": "Fistulina americana",
+  "by": "Sigrid Jakob",
+  "width": 720,
+  "height": 540,
+  "source": "https://www.inaturalist.org/observations/397976876"
+ },
+ "persimmon": {
+  "shows": "Diospyros virginiana",
+  "by": "kent ozment",
+  "width": 720,
+  "height": 540,
+  "source": "https://www.inaturalist.org/observations/63711643"
+ },
+ "prickly-pear": {
+  "shows": "Opuntia lindheimeri",
+  "by": "Becky Dill",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/131517813"
+ },
+ "walnut": {
+  "shows": "Juglans nigra",
+  "by": "Terri Koontz",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/379766274"
+ },
+ "hickory": {
+  "shows": "Carya glabra",
+  "by": "Nonbinary-Naturalist",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/126549340"
+ },
+ "acorn": {
+  "shows": "Quercus berberidifolia",
+  "by": "John Cowles",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/192021408"
+ },
+ "hazelnut": {
+  "shows": "Corylus americana",
+  "by": "Mary Clock-Rust",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/15692894"
+ },
+ "buckeye": {
+  "shows": "Aesculus californica",
+  "by": "Anne Parsons",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/195684270"
+ },
+ "ramps": {
+  "shows": "Allium tricoccum",
+  "by": "Lynn Harper",
+  "width": 720,
+  "height": 540,
+  "source": "https://www.inaturalist.org/observations/113954132"
+ },
+ "nettle": {
+  "shows": "Urtica gracilis gracilis",
+  "by": "Alexie",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/133051036"
+ },
+ "asparagus": {
+  "shows": "Asparagus officinalis",
+  "by": "myrledarr",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/25883245"
+ },
+ "miners-lettuce": {
+  "shows": "Claytonia perfoliata",
+  "by": "Chuck Wilson",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/266049306"
+ },
+ "purslane": {
+  "shows": "Portulaca oleracea",
+  "by": "jim isleib",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/52592849"
+ },
+ "garlic-mustard": {
+  "shows": "Alliaria petiolata",
+  "by": "andrew2285",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/266968461"
+ },
+ "lily-valley": {
+  "shows": "Convallaria majalis",
+  "by": "Fran Lafferty",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/131303031"
+ },
+ "hellebore": {
+  "shows": "Veratrum californicum caudatum",
+  "by": "Tom Erler",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/71070139"
+ },
+ "poison-hemlock": {
+  "shows": "Conium maculatum",
+  "by": "Ken Kneidel",
+  "width": 720,
+  "height": 687,
+  "source": "https://www.inaturalist.org/observations/48300892"
+ },
+ "water-hemlock": {
+  "shows": "Cicuta maculata",
+  "by": "Dave Behm",
+  "width": 720,
+  "height": 540,
+  "source": "https://www.inaturalist.org/observations/1784659"
+ },
+ "truffle-east": {
+  "shows": "Tuber lyonii",
+  "by": "Matthew E. Smith, USDA",
+  "width": 720,
+  "height": 553,
+  "source": "https://commons.wikimedia.org/wiki/File:Pecan_truffle.png"
  }
 }

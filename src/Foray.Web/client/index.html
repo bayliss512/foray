@@ -28,7 +28,7 @@
     </div>
 
     <nav class="rail" id="rail" aria-label="Foray">
-      <button class="brand" id="home" type="button" aria-label="Foray: show all of Omaha" title="Show all of Omaha"><span data-icon="mushroom"></span><b>Foray</b></button>
+      <button class="brand" id="home" type="button" aria-label="Foray: just the map" title="Just the map"><span data-icon="mushroom"></span><b>Foray</b></button>
       <button type="button" data-panel="plan" aria-expanded="false" aria-controls="panel"><span data-icon="route"></span>Plan</button>
       <button type="button" data-panel="guide" aria-expanded="false" aria-controls="panel"><span data-icon="book"></span>Guide</button>
       <button type="button" data-panel="pins" aria-expanded="false" aria-controls="panel"><span data-icon="pin"></span>Pins</button>
@@ -53,7 +53,7 @@
               <label for="place">Start</label>
               <div class="start-row">
                 <div class="combo">
-                  <input id="place" type="text" aria-describedby="place-hint" role="combobox" aria-expanded="false" aria-controls="matches" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search, or click the map">
+                  <input id="place" type="text" aria-describedby="place-hint" role="combobox" aria-expanded="false" aria-controls="matches" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search for a place">
                   <ul class="matches" id="matches" role="listbox" aria-label="Matching places" hidden></ul>
                 </div>
                 <button class="square" id="pick" type="button" aria-pressed="false" aria-label="Choose the start on the map" title="Choose on the map" data-icon="pin"></button>
@@ -78,10 +78,11 @@
         <div id="guide-panel" hidden></div>
         <div id="pins-panel" hidden></div>
         <div id="about-panel" hidden>
-          <p class="lede">Foray marks ground where mushrooms and berries are likely to grow, says what grows in your part of the country, and plans walks through the best of it.</p>
+          <p class="lede">Foray marks ground where mushrooms and berries are likely to grow, says what grows in your part of the country, from morels and truffles to nuts and greens, and plans walks through the best of it.</p>
           <h3>Find your way around</h3>
           <table class="keys"><tbody>
             <tr><th scope="row">Right-click, or press and hold</th><td>Start a route, add a stop, avoid an area, save a pin or find parking</td></tr>
+            <tr><th scope="row">Click Foray, or Hide on the route</th><td>Put the route away and just look at the map. Plan brings it back</td></tr>
             <tr><th scope="row">Click an icon</th><td>See what's there</td></tr>
             <tr><th scope="row">Drag a route marker</th><td>Move it, and the route follows</td></tr>
             <tr><th scope="row">Zoom out</th><td>See the regions, and what's in season in each</td></tr>
@@ -95,7 +96,8 @@
           <h3>Your data</h3>
           <p>Pins are stored on Foray's server so they can follow you. Without an account, a cookie ties them to this browser, and they're deleted after a year without a new pin. Start points and routes aren't stored.</p>
           <h3>Sources</h3>
-          <p><a href="https://overturemaps.org/" target="_blank" rel="noopener">Overture Maps Foundation</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> and <a href="https://esa-worldcover.org/" target="_blank" rel="noopener">© ESA WorldCover</a>. Where and when each species appears: <a href="https://www.inaturalist.org/" target="_blank" rel="noopener">iNaturalist</a> sightings. The guide's photos are public domain, credited under each one.</p>
+          <p><a href="https://overturemaps.org/" target="_blank" rel="noopener">Overture Maps Foundation</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> and <a href="https://esa-worldcover.org/" target="_blank" rel="noopener">© ESA WorldCover</a>. The map, search, routes and places all come from Overture, which includes data from the other two.</p>
+          <p>The field guide is the exception, because Overture has no species. Regions and months come from <a href="https://www.inaturalist.org/" target="_blank" rel="noopener">iNaturalist</a> sightings. Its photos are public domain, credited under each one. Its descriptions and edibility notes were written with AI help and haven't been checked by an expert.</p>
         </div>
       </div>
     </section>

@@ -54,7 +54,8 @@ Claude named the four places used to check the scoring (Fontenelle Forest, Zorin
 
 - **Opens on a map, not a form.** The side panel stays closed until something needs it, and details stay folded until asked for (designers call this progressive disclosure).
 - **Shows where to look.** Promising ground is shaded or hatched, with adjustable strength. Icons mark the best spots, woods, camps, parking, food and restrooms.
-- **Says what grows there.** 57 mushrooms and berries across 11 regions, with the months they're found, what they're mistaken for, and whether they're poisonous.
+- **Says what grows there.** 79 wild foods and poisonous look-alikes across 11 regions: mushrooms and truffles, berries and fruits, nuts and greens. Each has the months it's found, what it's mistaken for, and whether it's poisonous. Search finds them by name.
+- **Stays out of the way.** Click Foray, or Hide on the route, to put a route away and just look at the map. Plan brings it back, and nothing moves the map unless you ask.
 - **Plans a walk.** Choose a distance, then shape the route: pass through places, end somewhere else, or avoid an area or streets with no mapped sidewalk. Export it as GPX or share a link.
 - **Suggests where to park,** from mapped lots and residential streets that meet a trail.
 - **Keeps your pins.** Right-click, or press and hold, to save one. A cookie ties them to your browser, and an optional account carries them to other devices.
@@ -68,7 +69,16 @@ Claude named the four places used to check the scoring (Fontenelle Forest, Zorin
 
 Outside Omaha, the browser works out habitat as you pan, by the same rules, from land cover, water and public land tiles. The shading itself never has to be precomputed for the whole country.
 
-Overture themes used: transportation, base (land, land cover, land use, water, infrastructure), places, buildings and divisions. The map is built from Overture too, so no other map service is involved. The guide's months and regions come from research-grade [iNaturalist](https://www.inaturalist.org/) sightings, and so do its photos, all dedicated to the public domain by the people who took them.
+Overture themes used: transportation, base (land, land cover, land use, water, infrastructure), places, buildings and divisions. The map is built from Overture too, so no other map service is involved.
+
+**The field guide is the one part that isn't Overture data,** because Overture has no species.
+
+| Part | Source |
+|---|---|
+| Map, habitat, search, routes, parking and places | Overture |
+| The guide's regions, months and sighting counts | Research-grade [iNaturalist](https://www.inaturalist.org/) sightings |
+| The guide's photos | Public domain, from iNaturalist, and one from Wikimedia Commons |
+| The guide's descriptions, look-alikes and edibility notes | Written by Claude, without a cited source or an expert's check |
 
 ## Does it work?
 

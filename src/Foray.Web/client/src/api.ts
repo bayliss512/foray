@@ -11,10 +11,10 @@ export interface Me { user: string | null; pins: Pin[] }
 export interface Meta { area: string; bounds: [number, number, number, number]; kilometers: number; sights: number; release: string; tiles: string }
 export interface Geography { states: GeoJSON.FeatureCollection<GeoJSON.Geometry, { code: string; name: string }>; towns: [name: string, lon: number, lat: number, zoom: number][] }
 export interface Sighting { seen: number; months: number[] }
-/** A public domain photo, and exactly which species it shows. */
-export interface Photo { shows: string; by: string; width: number; height: number; source: string }
+/** A public domain photo, and exactly which species it shows. Unconfirmed means only the photographer has identified it. */
+export interface Photo { shows: string; by: string; width: number; height: number; source: string; unconfirmed?: boolean }
 export interface Species {
-  id: string; group: 'mushrooms' | 'berries'; name: string; latin: string; use: 'eaten' | 'caution' | 'inedible' | 'poisonous' | 'deadly';
+  id: string; group: 'mushrooms' | 'berries' | 'plants'; name: string; latin: string; use: 'eaten' | 'caution' | 'inedible' | 'poisonous' | 'deadly';
   habitat: string; look: string; confused: string; introduced: boolean; photos: string; photo: Photo; regions: Record<string, Sighting>;
 }
 export interface Region { id: string; name: string; states: string[] }

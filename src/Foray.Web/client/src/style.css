@@ -87,6 +87,8 @@ main { position: fixed; inset: 0; }
 .rail .brand svg { width: 28px; height: 28px; color: var(--rail-on); }
 .rail .brand b { font: 700 1.2rem/1 var(--head); }
 .rail .last { margin-top: auto; }
+.rail .kept { position: relative; }
+.rail .kept::after { content: ''; position: absolute; top: 7px; right: calc(50% - 18px); width: 8px; height: 8px; border-radius: 50%; background: var(--rail-on); }
 
 .top { position: absolute; left: 84px; right: 12px; top: 12px; z-index: 4; display: flex; align-items: flex-start; gap: 10px; pointer-events: none; }
 .top > * { pointer-events: auto; }
@@ -168,6 +170,7 @@ main { position: fixed; inset: 0; }
 .facts th { color: var(--soft); }
 .facts td { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.guide-head .tabs { grid-auto-columns: auto; }
 .tabs button { padding: .45rem .3rem; background: var(--paper); border: 1px solid var(--line-strong); margin-left: -1px; font-size: .9rem; }
 .tabs button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
 .tabs button:last-child { border-radius: 0 4px 4px 0; }

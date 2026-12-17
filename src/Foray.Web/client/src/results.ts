@@ -12,6 +12,7 @@ export interface Actions {
   download(button: HTMLButtonElement): void;
   share(button: HTMLButtonElement): void;
   clear(): void;
+  locate(): void;
   retry(): void;
 }
 
@@ -53,7 +54,7 @@ export function showPlan(into: HTMLElement, plan: Plan, index: number, actions: 
       forage && fact(HABITAT[plan.mode], route.habitatLength >= 60 ? miles(route.habitatLength) : 'None'),
       fact('On trails', `${Math.round(route.trailShare * 100)}%`))),
     plan.routes.length > 1 && alternatives(plan, index, actions),
-    el('div', { class: 'actions' }, button(actions.download, 'Download GPX', { class: 'primary' }), button(actions.share, 'Copy link'), button(actions.clear, 'Clear route')),
+    el('div', { class: 'actions' }, button(actions.download, 'Download GPX', { class: 'primary' }), button(actions.locate, 'See on map'), button(actions.share, 'Copy link'), button(actions.clear, 'Clear route')),
     forage && el('p', { class: 'warning' }, el('strong', {}, 'Promising ground, not a confirmed find. '), "Check the land manager's rules before picking, and never eat anything you can't identify with certainty."),
     el('div', { class: 'sections' },
       route.spots.length > 0 && section('spots', forage ? 'Where to look' : "What you'll pass", String(route.spots.length), spots(plan.mode, route, actions)),

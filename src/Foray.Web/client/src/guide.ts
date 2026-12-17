@@ -3,6 +3,7 @@ import { el } from './dom';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const USE: Record<Species['use'], string> = { eaten: 'Often eaten', caution: 'Eaten with care', inedible: 'Not eaten', poisonous: 'Poisonous', deadly: 'Can be deadly' };
+const GROUP: Record<Species['group'], [tab: string, counted: string]> = { mushrooms: ['Mushrooms', 'mushrooms'], berries: ['Berries', 'berries and fruits'], plants: ['Nuts and greens', 'nuts and greens'] };
 const COLOR: Record<string, string> = {
   northeast: '#4f86c6', southeast: '#d98032', midwest: '#5fa55a', plains: '#d9b53a', texoma: '#8f9a3a', rockies: '#9a6fb8', southwest: '#cf5f4b', northwest: '#2f9c95', california: '#c9699a', alaska: '#7a8fa6', hawaii: '#b8862f',
 };
@@ -99,18 +100,19 @@ export class GuidePanel {
     const listed = here.filter((s) => !this.now || inSeason(s, region, month))
       .sort((a, b) => Number(inSeason(b, region, month)) - Number(inSeason(a, region, month)) || Number(sought(b)) - Number(sought(a)) || b.regions[region].seen - a.regions[region].seen);
     const choose = el('select', { id: 'region', change: () => this.show(choose.value) }, ...this.guide.regions.map((r) => el('option', { value: r.id, ...(r.id === region && { selected: '' }) }, r.name)));
-    const tab = (g: Species['group'], text: string) => el('button', { type: 'button', 'aria-pressed': String(g === group), click: () => { this.show(null, g); this.into.querySelector<HTMLElement>(`[data-tab=${g}]`)?.focus(); }, 'data-tab': g }, text);
+    const tab = (g: Species['group']) => el('button', { type: 'button', 'aria-pressed': String(g === group), click: () => { this.show(null, g); this.into.querySelector<HTMLElement>(`[data-tab=${g}]`)?.focus(); }, 'data-tab': g }, GROUP[g][0]);
     const only = el('input', { type: 'checkbox', change: () => { this.now = only.checked; this.draw(); this.into.querySelector<HTMLElement>('#in-season')?.focus(); }, id: 'in-season', ...(this.now && { checked: '' }) });
     this.into.replaceChildren(
       el('div', { class: 'guide-head' },
         el('div', { class: 'region-row' }, el('label', { for: 'region' }, 'Region'), choose, el('button', { type: 'button', class: 'small-button', click: () => this.options.see(name) }, 'Show on map')),
         el('p', { class: 'hint' }, name.states.join(', ')),
-        el('div', { class: 'tabs', role: 'group', 'aria-label': 'Kind' }, tab('mushrooms', 'Mushrooms'), tab('berries', 'Berries')),
+        el('div', { class: 'tabs', role: 'group', 'aria-label': 'Kind' }, tab('mushrooms'), tab('berries'), tab('plants')),
         el('label', { class: 'check' }, only, `Only what's in season in ${MONTHS[month - 1]}`)),
       el('p', { class: 'warning' }, el('strong', {}, 'This guide is not enough to identify anything. '), "It tells you what to learn. Confirm every find with a regional field guide or an expert, and never eat anything you can't identify with certainty."),
       listed.length ? el('ol', { class: 'species' }, ...listed.map((s) => this.row(s)))
         : el('p', { class: 'empty' }, `Nothing in this guide is usually found here in ${MONTHS[month - 1]}. Clear the box above to see the whole year.`),
-      el('p', { class: 'hint' }, `${here.length} common ${group} here. Those in season and worth looking for come first, then the most often seen. Seasons are the months with the most iNaturalist sightings, so people's habits shape them too.`));
+      el('p', { class: 'hint' }, `${here.length} common ${GROUP[group][1]} here, with the poisonous ones people confuse them with. Those in season and worth looking for come first, then the most often seen. Seasons are the months with the most iNaturalist sightings, so people's habits shape them too.${group === 'plants' ? ' Greens are often seen for longer than they are good to pick. The map marks ground for mushrooms and berries only.' : ''}`),
+      el('p', { class: 'hint' }, "This guide isn't from Overture Maps, which has no species. Regions and months come from iNaturalist, and the descriptions were written with AI help."));
   }
 
   private row(s: Species) {
@@ -132,7 +134,7 @@ export class GuidePanel {
         el('span', { class: `use ${s.use}` }, USE[s.use])),
       el('figure', {},
         photo,
-        el('figcaption', {}, el('em', {}, s.photo.shows), '. One example: color and shape vary with age and weather, so a photo is not enough to identify a find. ',
+        el('figcaption', {}, el('em', {}, s.photo.shows), s.photo.unconfirmed && ', as identified by its photographer', '. One example: color and shape vary with age and weather, so a photo is not enough to identify a find. ',
           el('a', { href: s.photo.source, target: '_blank', rel: 'noopener noreferrer' }, `Photo: ${s.photo.by}`), ', public domain.')),
       el('dl', {},
         el('dt', {}, 'When'), el('dd', {}, `${spans(months)}${current ? ', so now' : ''}`),

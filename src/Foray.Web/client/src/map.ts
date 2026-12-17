@@ -46,6 +46,8 @@ export class MapView {
   onDrag: (role: Role, index: number, p: Point) => void = () => {};
   onPin: (pin: Pin) => void = () => {};
   onMove: () => void = () => {};
+  /** How many times the person has moved the map themselves. */
+  moved = 0;
   /** Room taken up by panels, so that nothing important ends up underneath them. */
   insets: () => { top: number; right: number; bottom: number; left: number } = () => ({ top: 70, right: 60, bottom: 50, left: 50 });
 
@@ -83,6 +85,7 @@ export class MapView {
       canvas.style.cursor = hit || (this.map.getZoom() < 7 && this.regionAt(e)) ? 'pointer' : '';
     });
     this.map.on('zoom', () => this.placeLabel());
+    this.map.on('movestart', (e) => { if (e.originalEvent) this.moved++; });
     this.map.on('moveend', () => { this.showFinds(); this.onMove(); });
     this.listenForMenu(canvas);
   }
@@ -107,7 +110,7 @@ export class MapView {
     const route = options.hidden ? null : plan?.routes[trip.route] ?? null;
     this.line = route?.line ?? [];
 
-    const at = plan && !options.hidden ? plan.start : trip.start;
+    const at = options.hidden ? null : plan ? plan.start : trip.start;
     if (!at) { this.start?.remove(); this.start = null; }
     else if (this.start) this.start.setLngLat([at.lon, at.lat]);
     else {
@@ -125,7 +128,7 @@ export class MapView {
       button.addEventListener('click', (e) => { e.stopPropagation(); this.onPoint(role, i); });
       return this.draggable(new Marker({ element: button, draggable: true }).setLngLat([p.lon, p.lat]).addTo(this.map), role, i);
     };
-    this.points = [...trip.through.map(marked('through', 'through', 'Pass-through point')), ...trip.avoid.map(marked('avoid', 'avoid', 'Area to avoid')),
+    this.points = options.hidden ? [] : [...trip.through.map(marked('through', 'through', 'Pass-through point')), ...trip.avoid.map(marked('avoid', 'avoid', 'Area to avoid')),
       ...(trip.end ? [trip.end].map(marked('end', 'flag', 'End point')) : [])];
     this.spots = (route?.spots ?? []).map((spot, i) => {
       const button = document.createElement('button');
@@ -137,7 +140,7 @@ export class MapView {
       return new Marker({ element: button }).setLngLat([spot.lon, spot.lat]).addTo(this.map);
     });
     this.data = { ...this.data, route: together(route ? [lineOf(route.line)] : []),
-      others: together(route ? plan!.routes.filter((r) => r !== route).map((r) => lineOf(r.line)) : []), avoid: together(trip.avoid.map(circle)) };
+      others: together(route ? plan!.routes.filter((r) => r !== route).map((r) => lineOf(r.line)) : []), avoid: together(options.hidden ? [] : trip.avoid.map(circle)) };
     this.placeLabel();
     this.redraw();
     if (route && options.fit) this.fit();
@@ -174,11 +177,17 @@ export class MapView {
 
   // Where it looks ------------------------------------------------------------------------------------
 
-  fit() {
-    if (!this.line.length) return;
+  private around() {
     const bounds = new LngLatBounds();
     for (const p of this.line) bounds.extend([p.lon, p.lat]);
-    this.fitTo(bounds, 16);
+    return bounds;
+  }
+  fit() { if (this.line.length) this.fitTo(this.around(), 16); }
+  /** Whether any of the route is on screen, big enough to make out. */
+  get showsRoute() {
+    if (!this.line.length) return false;
+    const view = this.map.getBounds(), route = this.around();
+    return this.map.getZoom() >= 8 && view.getWest() < route.getEast() && view.getEast() > route.getWest() && view.getSouth() < route.getNorth() && view.getNorth() > route.getSouth();
   }
 
   fitTo(bounds: LngLatBounds | [[number, number], [number, number]], maxZoom = 12) {

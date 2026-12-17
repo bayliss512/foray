@@ -10,7 +10,7 @@ The map files in `data/` are derived from [Overture Maps](https://overturemaps.o
 
 `data/guide.json` was written for Foray. Its regions, months and sighting counts are tallies of research-grade observations from [iNaturalist](https://www.inaturalist.org/), read through its public API in December 2026. No observation records are included.
 
-`data/photos/` holds one photo for each species in the guide. Their photographers released them on iNaturalist under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), a public domain dedication, checked in December 2026. Credit isn't required, but `data/photos/credits.json` names each photographer and links the original. They're resized, some are cropped, and their embedded camera data is removed.
+`data/photos/` holds one photo for each entry in the guide. Apart from the pecan truffle, their photographers released them on iNaturalist under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), a public domain dedication, checked in December 2026. The [pecan truffle photo](https://commons.wikimedia.org/wiki/File:Pecan_truffle.png) is listed as public domain on Wikimedia Commons, credited to the US Department of Agriculture and University of Florida extension. The Oregon truffle's species is its photographer's own identification, which the guide says. Credit isn't required, but `data/photos/credits.json` names each photographer and links the original. They're resized, some are cropped, and their embedded camera data is removed.
 
 Because the routing graph and tiles are derived from OpenStreetMap, `data/` is made available under the ODbL 1.0, apart from the photos.
 

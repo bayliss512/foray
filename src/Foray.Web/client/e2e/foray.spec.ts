@@ -83,14 +83,61 @@ test('the route can be hidden, shown, cleared and brought back', async ({ page }
   await page.locator('#panel-close').click();
   const bar = page.locator('#trip-bar');
   await bar.getByRole('button', { name: 'Hide' }).click();
-  await expect(page.locator('.spot-pin')).toHaveCount(0);
-  await bar.getByRole('button', { name: 'Show', exact: true }).click();
+  for (const gone of ['.spot-pin', '.start-pin']) await expect(page.locator(gone)).toHaveCount(0);
+  await expect(bar).toBeHidden();
+  await tab(page, 'plan').click();
   await expect(page.locator('.spot-pin').first()).toBeVisible();
+  await page.locator('#panel-close').click();
   await bar.getByRole('button', { name: 'Clear' }).click();
   await expect(bar).toBeHidden();
   await expect(page.locator('.start-pin')).toHaveCount(0);
   expect(new URL(page.url()).search).toBe('');
   await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.start-pin')).toHaveCount(1);
+});
+
+test('the map can be explored without the route tools', async ({ page }, info) => {
+  const place = () => page.locator('.maplibregl-ctrl-scale').textContent();
+  await openRoute(page);
+  await page.getByRole('combobox', { name: 'Search the map' }).fill('asheville');
+  await page.getByRole('option').first().click();
+  await expect(page.locator('.card')).toContainText('Asheville');
+  await page.locator('.card .maplibregl-popup-close-button').click();
+  await page.locator('#panel-close').click();
+  await draw(page);
+  await expect(page.locator('#trip-bar')).toBeHidden();  // the route is a thousand miles away
+  const { x, y } = await clear(page);
+  await page.mouse.click(x, y, { button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Save a pin' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /route|start/i })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  if (info.project.name === 'desktop') {
+    const before = await place();
+    await page.locator('#home').click();
+    await draw(page);
+    expect(await place()).toBe(before);  // Foray puts the route away but stays here
+    await expect(page.locator('.start-pin')).toHaveCount(0);
+    await page.mouse.click(x, y, { button: 'right' });
+    const at = await page.getByRole('menu').getAttribute('aria-label');
+    expect(Number(at!.split(', ')[1])).toBeGreaterThan(-84);
+    await page.keyboard.press('Escape');
+  }
+  await tab(page, 'plan').click();
+  await page.getByRole('button', { name: 'See on map' }).click();
+  await draw(page);
+  await expect(page.locator('.spot-pin').first()).toBeInViewport();
+});
+
+test('a plain click never starts a route, even with the planner open', async ({ page }) => {
+  await open(page);
+  await tab(page, 'plan').click();
+  await draw(page);
+  const { x, y } = await clear(page);
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(500);
+  await expect(page.locator('.start-pin')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Choose the start on the map' }).click();
+  await page.mouse.click(x, y);
   await expect(page.locator('.start-pin')).toHaveCount(1);
 });
 
@@ -240,6 +287,26 @@ test('finds mushrooms by name and opens them in the guide', async ({ page }) => 
   await expect(page.getByRole('option').first()).not.toContainText('Chicken');
 });
 
+test('has truffles, nuts and greens, and says where the guide comes from', async ({ page }, info) => {
+  await open(page);
+  const box = page.getByRole('combobox', { name: 'Search the map' });
+  await box.fill('truffle');
+  await expect(page.getByRole('option').filter({ hasText: 'Oregon truffles' })).toBeVisible();
+  await page.getByRole('option').filter({ hasText: 'Pecan and eastern truffles' }).click();
+  const entry = page.locator('.species details[open]');
+  await expect(entry.locator('summary')).toContainText('Pecan and eastern truffles');
+  await expect(entry.getByRole('link', { name: /^Photo: / })).toHaveAttribute('href', /commons\.wikimedia\.org/);
+  await box.fill('oregon truffle');
+  await page.getByRole('option').filter({ hasText: 'Oregon truffles' }).click();
+  await expect(entry).toContainText('as identified by its photographer');
+  await page.getByRole('combobox', { name: 'Region' }).selectOption('midwest');
+  await page.getByRole('button', { name: 'Nuts and greens' }).click();
+  for (const name of ['Ramps (wild leeks)', 'Lily of the valley', 'Black walnut']) await expect(page.getByText(name, { exact: true })).toBeAttached();
+  await expect(page.getByText("This guide isn't from Overture Maps")).toBeAttached();
+  await page.waitForTimeout(1500);
+  if (process.env.LOOK) await page.screenshot({ path: `${process.env.LOOK}/plants-${info.project.name}.png` });
+});
+
 test('shares a route by link', async ({ page }) => {
   await openRoute(page, `${ZORINSKY}&via=41.2166,-96.1755`);
   const before = await heading(page).textContent();
@@ -294,7 +361,7 @@ test('handles location being turned off', async ({ page, context }) => {
   await open(page);
   await tab(page, 'plan').click();
   await page.getByRole('button', { name: 'Start from my location' }).click();
-  await expect(page.locator('#toast')).toContainText('Search or click the map instead.');
+  await expect(page.locator('#toast')).toContainText('Search or choose a spot on the map instead.');
 });
 
 test('never scrolls sideways', async ({ page }) => {

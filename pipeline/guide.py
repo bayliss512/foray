@@ -9,7 +9,7 @@ import time
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from species import BERRIES, MUSHROOMS
+from species import BERRIES, GREENS, MUSHROOMS, NUTS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "data", "guide.json")
@@ -31,9 +31,13 @@ REGIONS = {
     "hawaii": ("Hawaiʻi", "HI"),
 }
 FEWEST = 15        # sightings needed before a species is listed for a region
-FEWEST_BERRY = 5   # fewer people mark fruit on their plant sightings
+FEWEST_FRUIT = 5   # fewer people mark fruit on their plant sightings
+FEWEST_TRUFFLE = 5  # they grow underground, so few are ever photographed
 IN_SEASON = 0.35   # a month counts as in season at this share of the busiest month
 FRUITING = dict(term_id=12, term_value_id=14)  # iNaturalist's "flowers and fruits: fruits or seeds"
+
+# The guide's tab, its entries, and whether only sightings marked as fruiting count.
+GROUPS = (("mushrooms", MUSHROOMS, False), ("berries", BERRIES, True), ("plants", NUTS, True), ("plants", GREENS, False))
 
 
 def ask(cache, route, **query):
@@ -82,7 +86,7 @@ def main():
 
     photos = json.load(open(PHOTOS, encoding="utf8"))
     species = []
-    for group, entries in (("mushrooms", MUSHROOMS), ("berries", BERRIES)):
+    for group, entries, fruiting in GROUPS:
         for ident, name, latin, use, habitat, look, confused, *rest in entries:
             taxa = []
             for wantedname in latin:
@@ -90,14 +94,15 @@ def main():
                 taxa += match[:1]
             if not taxa:
                 raise SystemExit(f"iNaturalist doesn't know any of {latin}")
+            fewest = FEWEST_FRUIT if fruiting else FEWEST_TRUFFLE if ident.startswith("truffle") else FEWEST
             missing = set(latin) - {t["name"] for t in taxa}
             found = {}
             for region, (_, text) in REGIONS.items():
                 months = ask(cache, "observations/histogram", taxon_id=",".join(str(t["id"]) for t in taxa),
                              place_id=",".join(str(ids[s]) for s in text.split()), quality_grade="research",
-                             interval="month_of_year", **(FRUITING if group == "berries" else {}))["month_of_year"]
+                             interval="month_of_year", **(FRUITING if fruiting else {}))["month_of_year"]
                 counts = [months.get(str(m), 0) for m in range(1, 13)]
-                if sum(counts) >= (FEWEST if group == "mushrooms" else FEWEST_BERRY):
+                if sum(counts) >= fewest:
                     found[region] = dict(seen=sum(counts), months=[m + 1 for m, n in enumerate(counts) if n >= IN_SEASON * max(counts)])
             print(f"{name}: {', '.join(f'{r} {v['seen']}' for r, v in found.items()) or 'NOWHERE'}" + (f"  (unknown: {missing})" if missing else ""), flush=True)
             species.append(dict(id=ident, group=group, name=name, latin=", ".join(t["name"] for t in taxa[:3]) + (" and others" if len(taxa) > 3 else ""),
@@ -109,7 +114,7 @@ def main():
     regions = [dict(id=r, name=name, states=text.split()) for r, (name, text) in REGIONS.items()]
     json.dump(dict(regions=regions, species=species), open(OUT, "w", encoding="utf8"), ensure_ascii=False, separators=(",", ":"))
     for r in regions:
-        print(r["name"], {g: sum(r["id"] in s["regions"] for s in species if s["group"] == g) for g in ("mushrooms", "berries")})
+        print(r["name"], {g: sum(r["id"] in s["regions"] for s in species if s["group"] == g) for g in ("mushrooms", "berries", "plants")})
 
 
 if __name__ == "__main__":

@@ -1,12 +1,13 @@
 """Download the guide's photos into data/photos: one for each species, all dedicated to the public domain (CC0).
 
-They come from research-grade iNaturalist sightings, whose species other people have confirmed. Each was then chosen
-by eye, favoring photos that show what the guide says to look for. Run this before guide.py.
+They come from research-grade iNaturalist sightings, whose species other people have confirmed, apart from the truffles
+(see below). Each was then chosen by eye, favoring photos that show what the guide says to look for. Run this before guide.py.
 """
 import io
 import json
 import os
 import time
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from PIL import Image, ImageOps
@@ -74,7 +75,32 @@ PICKS = {
     "moonseed": (100518252, 167778052),
     "baneberry": (251585892, 450189007),
     "akala": (298587568, 537855005),
+    "truffle-west": (253829723, 454540549),
+    "earthball": (180830029, 315057740),
+    "chaga": (100161503, 167131214),
+    "beefsteak": (397976876, 730003075),
+    "persimmon": (63711643, 102315555),
+    "prickly-pear": (131517813, 223826587),
+    "walnut": (379766274, 694701880),
+    "hickory": (126549340, 214725119),
+    "acorn": (192021408, 337005060),
+    "hazelnut": (15692894, 23420878),
+    "buckeye": (195684270, 344321304),
+    "ramps": (113954132, 192159562),
+    "nettle": (133051036, 226573474),
+    "asparagus": (25883245, 40140950),
+    "miners-lettuce": (266049306, 477978856),
+    "purslane": (52592849, 83613077),
+    "garlic-mustard": (266968461, 479707277),
+    "lily-valley": (131303031, 223427305),
+    "hellebore": (71070139, 115648986),
+    "poison-hemlock": (48300892, 76632444),
+    "water-hemlock": (1784659, 2160342),
 }
+# No confirmed sighting of these has a public domain photo, so the species is the photographer's own identification.
+UNCONFIRMED = {"truffle-west"}
+# Public domain photos from Wikimedia Commons, for species with none on iNaturalist: file, species, who took it.
+COMMONS = {"truffle-east": ("File:Pecan truffle.png", "Tuber lyonii", "Matthew E. Smith, USDA")}
 
 
 def get(url):
@@ -85,6 +111,15 @@ def get(url):
 def squared(image, down=0.5):
     """Tall photos become square, so an open entry isn't all picture. Wide ones are left alone."""
     return ImageOps.fit(image, (image.width,) * 2, centering=(0.5, down)) if image.height > image.width else image
+
+
+def save(species, data, down):
+    """Write both sizes, without the camera's own data, which can include where the photo was taken."""
+    image = squared(ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB"), *down)
+    large = ImageOps.contain(image, (LARGE, LARGE), Image.Resampling.LANCZOS)
+    large.save(os.path.join(OUT, f"{species}.webp"), quality=78, method=6)
+    ImageOps.fit(image, (SMALL, SMALL), Image.Resampling.LANCZOS).save(os.path.join(OUT, f"{species}-small.webp"), quality=75, method=6)
+    return dict(width=large.width, height=large.height)
 
 
 def main():
@@ -100,17 +135,18 @@ def main():
     for species, (sighting, number, *down) in PICKS.items():
         s = sightings[sighting]
         photo = next(p for p in s["photos"] if p["id"] == number)
-        if photo["license_code"] != "cc0" or s["quality_grade"] != "research":
+        if photo["license_code"] != "cc0" or (s["quality_grade"] != "research" and species not in UNCONFIRMED):
             raise SystemExit(f"{species}: photo {number} is no longer CC0 and research grade. Choose another.")
-        image = ImageOps.exif_transpose(Image.open(io.BytesIO(get(photo["url"].replace("square", "large"))))).convert("RGB")
-        image = squared(image, *down)
-        large = ImageOps.contain(image, (LARGE, LARGE), Image.Resampling.LANCZOS)
-        # Saved without the camera's own data, which can include where the photo was taken.
-        large.save(os.path.join(OUT, f"{species}.webp"), quality=78, method=6)
-        ImageOps.fit(image, (SMALL, SMALL), Image.Resampling.LANCZOS).save(os.path.join(OUT, f"{species}-small.webp"), quality=75, method=6)
-        credits[species] = dict(shows=s["taxon"]["name"], by=s["user"].get("name") or s["user"]["login"], width=large.width, height=large.height,
-                                source=f"https://www.inaturalist.org/observations/{sighting}")
+        size = save(species, get(photo["url"].replace("square", "large")), down)
+        credits[species] = dict(shows=s["taxon"]["name"], by=s["user"].get("name") or s["user"]["login"], **size,
+                                source=f"https://www.inaturalist.org/observations/{sighting}", **({"unconfirmed": True} if species in UNCONFIRMED else {}))
         time.sleep(0.2)
+    for species, (title, shows, by) in COMMONS.items():
+        query = urlencode(dict(action="query", format="json", titles=title, prop="imageinfo", iiprop="url|extmetadata"))
+        info = next(iter(json.loads(get(f"https://commons.wikimedia.org/w/api.php?{query}"))["query"]["pages"].values()))["imageinfo"][0]
+        if info["extmetadata"]["LicenseShortName"]["value"] != "Public domain":
+            raise SystemExit(f"{species}: {title} is no longer listed as public domain. Choose another.")
+        credits[species] = dict(shows=shows, by=by, **save(species, get(info["url"]), ()), source=f"https://commons.wikimedia.org/wiki/{quote(title.replace(' ', '_'), safe=':')}")
     with open(os.path.join(OUT, "credits.json"), "w", encoding="utf8", newline="\n") as f:
         json.dump(credits, f, ensure_ascii=False, indent=1)
     print(len(credits), "photos,", sum(e.stat().st_size for e in os.scandir(OUT)) // 1024, "KB")

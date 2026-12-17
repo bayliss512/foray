@@ -75,6 +75,7 @@ async function begin() {
   });
   map = new MapView($('map'), { ...view }, badges, meta.bounds, opening(), regions, trip.start, insets());
   map.insets = insets;
+  map.onMove = drawBar;
   map.onClick = clicked;
   map.onMenu = rightClicked;
   map.onSpot = (i) => { openPanel('plan'); actions.pickSpot(i); };
@@ -117,6 +118,7 @@ function openPanel(name: PanelName, focus = true) {
     $('sheet').scrollTop = 0;
   }
   panel.hidden = false;
+  if (name === 'plan' && hidden) setHidden(false);
   if (name === 'guide' && map && map.zoom >= 4) guide.show(regionOf(states, map.center.lon, map.center.lat));
   settlePanel();
   if (focus) panel.focus({ preventScroll: true });
@@ -137,7 +139,12 @@ function settlePanel() {
 for (const b of document.querySelectorAll<HTMLElement>('[data-panel]'))
   b.addEventListener('click', () => (b.dataset.panel === showing ? closePanel() : openPanel(b.dataset.panel as PanelName)));
 $('panel-close').addEventListener('click', closePanel);
-$('home').addEventListener('click', () => { const [w, s, e, n] = opening(); map?.fitTo([[w, s], [e, n]]); });
+/** Just the map: put the route and every panel away, without moving. */
+$('home').addEventListener('click', () => {
+  closePanel();
+  map?.closeCard();
+  if (trip.start && !hidden) hideRoute(); else toast('This is just the map. Search to go somewhere, or drag to look around.');
+});
 addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || $<HTMLDialogElement>('account-box').open) return;
   if (!$('layers').hidden) toggleLayers(false);
@@ -181,6 +188,7 @@ const actions: Actions = {
     catch { toast("Couldn't copy. Use the address bar instead."); }
   },
   clear: clearTrip,
+  locate() { if (phone.matches) closePanel(); map?.fit(); },
   retry: () => void find(),
 };
 
@@ -210,20 +218,20 @@ function render(fit = true) {
 async function find(fit = true) {
   if (!trip.start) return;
   pending?.abort();
-  const mine = (pending = new AbortController());
+  const mine = (pending = new AbortController()), moved = map?.moved;
   results.setAttribute('aria-busy', 'true');
   showWaiting(results);
   try {
     const answer = await api.plan(asked(), mine.signal);
     if (mine.signal.aborted) return;
     plan = answer;
-    render(fit);
+    render(fit && map?.moved === moved);  // don't pull the map back from someone who has gone to look elsewhere
     // On a phone the form fills the sheet, so bring the answer up into view.
     if (fit && phone.matches && showing === 'plan') results.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' });
   } catch (error) {
     if (mine.signal.aborted) return;
     plan = null;
-    map?.showTrip(trip, null);
+    map?.showTrip(trip, null, { hidden });
     drawBar();
     showProblem(results, error instanceof api.Problem ? error : new api.Problem('server', 'Something went wrong while planning that route.'), actions);
   }
@@ -248,6 +256,7 @@ function setStart(p: api.Point, label: string | null) {
   }
   picking(false);
   map?.closeCard();
+  if (hidden) { trip = { ...newTrip(), mode: trip.mode, miles: trip.miles, avoidBare: trip.avoidBare }; plan = null; hidden = false; }  // a new route, not a change to the one put away
   openPanel('plan', false);
   changeTrip(() => { trip.start = { lat: p.lat, lon: p.lon, label }; }, { fit: true });
   void loadParking(p);
@@ -266,7 +275,7 @@ function clearTrip() {
   history.replaceState(null, '', location.pathname);
   welcome();
   drawBar();
-  toast('Route cleared.', { label: 'Undo', run: () => { trip = was; plan = wasPlan; drawTrip(); void loadParking(trip.start!); if (plan) render(); else void find(); } });
+  toast('Route cleared.', { label: 'Undo', run: () => { trip = was; plan = wasPlan; drawTrip(); void loadParking(trip.start!); if (plan) render(false); else void find(false); } });
 }
 
 function setHidden(value: boolean) {
@@ -274,15 +283,20 @@ function setHidden(value: boolean) {
   map?.showTrip(trip, plan, { hidden });
   drawBar();
 }
+function hideRoute() {
+  setHidden(true);
+  toast('Route put away. Open Plan to bring it back.', { label: 'Undo', run: () => setHidden(false) });
+}
 
-/** A one-line summary of the route, for whenever the panel isn't showing it. */
+/** A one-line summary of the route, for whenever it's on the map and the panel isn't showing it. */
 function drawBar() {
   const bar = $('trip-bar'), route = plan?.routes[trip.route];
-  bar.hidden = !route || (showing === 'plan' && !hidden);
-  if (!route || !plan) return;
+  bar.hidden = !route || hidden || showing === 'plan' || !map?.showsRoute;
+  document.querySelector('[data-panel=plan]')!.classList.toggle('kept', !!trip.start && bar.hidden && showing !== 'plan');
+  if (!route || !plan || bar.hidden) return;
   bar.replaceChildren(
-    el('button', { type: 'button', class: 'summary', click: () => openPanel('plan') }, el('strong', {}, routeTitle(plan.mode, route)), el('small', {}, hidden ? 'Hidden' : 'Show details')),
-    action(hidden ? 'view' : 'hide', hidden ? 'Show' : 'Hide', () => setHidden(!hidden)), action('close', 'Clear', clearTrip));
+    el('button', { type: 'button', class: 'summary', click: () => openPanel('plan') }, el('strong', {}, routeTitle(plan.mode, route)), el('small', {}, 'Show details')),
+    action('hide', 'Hide', hideRoute), action('close', 'Clear', clearTrip));
 }
 
 // The form -------------------------------------------------------------------------------------------
@@ -293,7 +307,7 @@ const startName = () => trip.start?.label ?? (trip.start ? 'Chosen spot on the m
 function drawTrip() {
   for (const radio of document.querySelectorAll<HTMLInputElement>('input[name=mode]')) radio.checked = radio.value === trip.mode;
   place.value = startName();
-  $('place-hint').textContent = trip.start ? 'Drag the Start marker, or right-click the map, to move it.' : 'Search, click the map, or pick a suggestion below.';
+  $('place-hint').textContent = trip.start ? 'Drag the Start marker, or right-click the map, to move it.' : 'Search, pick a suggestion below, or press the pin button and click the map.';
   if (!trip.start) $('parking').hidden = true;
   slider.value = String(trip.miles);
   const text = `${slider.value} ${slider.value === '1' ? 'mile' : 'miles'}`;
@@ -338,7 +352,7 @@ const isPicking = () => document.body.classList.contains('picking');
 $('pick').addEventListener('click', () => picking(!isPicking()));
 
 $('locate').addEventListener('click', () => {
-  const fail = (text: string) => { place.value = startName(); toast(`${text} Search or click the map instead.`); };
+  const fail = (text: string) => { place.value = startName(); toast(`${text} Search or choose a spot on the map instead.`); };
   if (!navigator.geolocation) return fail("This browser can't share your location.");
   place.value = 'Finding you…';
   navigator.geolocation.getCurrentPosition(
@@ -429,7 +443,7 @@ function placeActions(p: api.Point, label: string | null, kind = 'spot') {
   const inside = covered(p), button = (name: IconName, text: string, run: () => void, main = false) => action(name, text, run, main ? { class: 'primary' } : {});
   return el('div', { class: 'actions' },
     inside && button('route', 'Start here', () => setStart(p, label), true),
-    inside && trip.start && trip.through.length < MOST_POINTS && button('through', 'Pass through', () => addPoint('through', p)),
+    inside && trip.start && !hidden && trip.through.length < MOST_POINTS && button('through', 'Pass through', () => addPoint('through', p)),
     button('pin', 'Save pin', () => newPin(p, label ?? '', kind)),
     !inside && button('book', 'What grows here', () => whatGrows(p)));
 }
@@ -455,7 +469,7 @@ function placeCard(p: api.Place) {
 function pinCard(pin: api.Pin) {
   map?.card(pin, el('div', {}, el('h3', {}, pin.name), pin.note && el('p', { class: 'pin-note' }, pin.note),
     el('div', { class: 'actions' }, covered(pin) && action('route', 'Start here', () => setStart(pin, pin.name), { class: 'primary' }),
-      covered(pin) && trip.start && trip.through.length < MOST_POINTS && action('through', 'Pass through', () => addPoint('through', pin)),
+      covered(pin) && trip.start && !hidden && trip.through.length < MOST_POINTS && action('through', 'Pass through', () => addPoint('through', pin)),
       action('edit', 'Edit', () => { const close = map!.card(pin, pinForm(pin, async (f) => { await pins.change(pin.id, f); close(); }, () => close()), 44); }),
       action('close', 'Remove', () => { map?.closeCard(); void pins.remove(pin); }))), 44);
 }
@@ -476,8 +490,6 @@ function clicked(p: api.Point, thing: Thing | null, region: string | null) {
   if (isPicking()) return setStart(p, null);
   if (thing) return thingCard(thing);
   if (region) return showGuide(region);
-  // With the planner open and no start yet, a click sets one. After that, clicks leave the route alone.
-  if (showing === 'plan' && !trip.start && covered(p)) return setStart(p, null);
   map?.closeCard();
 }
 
@@ -491,18 +503,18 @@ function addPoint(role: 'through' | 'avoid' | 'end', p: api.Point) {
 
 function rightClicked(p: api.Point, at: { x: number; y: number }) {
   map?.closeCard();
-  const inside = covered(p), full = (points: api.Point[]) => points.length >= MOST_POINTS, needsStart = inside && !trip.start;
+  const inside = covered(p), full = (points: api.Point[]) => points.length >= MOST_POINTS, active = !!trip.start && !hidden;
   openMenu(at, `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`, [
-    [{ icon: 'route', text: trip.start ? 'Move the start here' : 'Start a route here', run: () => setStart(p, null), off: !inside },
-      !!trip.start && { icon: 'through', text: 'Pass through here', run: () => addPoint('through', p), off: !inside || full(trip.through) },
-      !!trip.start && { icon: 'flag', text: 'End here', run: () => addPoint('end', p), off: !inside },
-      !!trip.start && { icon: 'avoid', text: 'Avoid this area', run: () => addPoint('avoid', p), off: !inside || full(trip.avoid) }],
+    inside ? [{ icon: 'route', text: active ? 'Move the start here' : 'Start a route here', run: () => setStart(p, null) },
+      active && { icon: 'through', text: 'Pass through here', run: () => addPoint('through', p), off: full(trip.through) },
+      active && { icon: 'flag', text: 'End here', run: () => addPoint('end', p) },
+      active && { icon: 'avoid', text: 'Avoid this area', run: () => addPoint('avoid', p), off: full(trip.avoid) }] : [],
     [{ icon: 'pin', text: 'Save a pin', run: () => newPin(p) },
-      { icon: 'parking', text: 'Find parking near here', run: () => void parkingCard(p), off: !inside },
+      inside && { icon: 'parking', text: 'Find parking near here', run: () => void parkingCard(p) },
       { icon: 'book', text: 'What grows here?', run: () => whatGrows(p) }],
     [{ icon: 'copy', text: 'Copy coordinates', run: () => void navigator.clipboard.writeText(`${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`).then(() => toast('Coordinates copied.'), () => toast("Couldn't copy the coordinates.")) },
-      !!trip.start && { icon: 'close', text: 'Clear route', run: clearTrip }],
-  ], !inside ? 'Routes and parking only cover Omaha so far.' : needsStart ? 'Start a route to add stops, an end or areas to avoid.' : undefined);
+      inside && active && { icon: 'close', text: 'Clear route', run: clearTrip }],
+  ], !inside ? 'Routes and parking only cover Omaha so far.' : active ? undefined : 'Start a route to add stops, an end or areas to avoid.');
 }
 
 async function parkingCard(p: api.Point) {

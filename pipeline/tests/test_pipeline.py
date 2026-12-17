@@ -93,7 +93,7 @@ def test_every_guide_entry_has_a_credited_photo_and_warns_about_lookalikes():
     for s in load("guide.json")["species"]:
         for size in ("", "-small"):
             assert os.path.getsize(os.path.join(DATA, "photos", f"{s['id']}{size}.webp")) > 1000, s["name"]
-        assert s["photo"]["by"] and s["photo"]["source"].startswith("https://www.inaturalist.org/observations/")
+        assert s["photo"]["by"] and s["photo"]["source"].startswith(("https://www.inaturalist.org/observations/", "https://commons.wikimedia.org/wiki/File:"))
         assert s["confused"] and s["habitat"] and s["look"], s["name"]
         assert s["use"] in ("eaten", "caution", "inedible", "poisonous", "deadly"), s["name"]
         assert s["regions"] and all(r["months"] and set(r["months"]) <= set(range(1, 13)) for r in s["regions"].values()), s["name"]
