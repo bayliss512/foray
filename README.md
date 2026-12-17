@@ -53,7 +53,7 @@ Claude named the four places used to check the scoring (Fontenelle Forest, Zorin
 
 ## What it does
 
-- **Opens on a map, not a form.** A short welcome offers three ways in and shows once. The side panel stays closed until something needs it, and details stay folded until asked for (designers call this progressive disclosure).
+- **Opens on a map, not a form.** A short welcome says what's in season this month, offers three ways in and shows once. The side panel stays closed until something needs it, and details stay folded until asked for (designers call this progressive disclosure).
 - **Shows where to look.** Promising ground is shaded or hatched, with adjustable strength. Icons mark the best spots, woods, camps, parking, food and restrooms.
 - **Says what grows there.** 79 wild foods and poisonous look-alikes across 11 regions: mushrooms and truffles, berries and fruits, nuts and greens. Each has the months it's found, what it's mistaken for, and whether it's poisonous. Search finds them by name.
 - **Stays out of the way.** Click Foray, or Hide on the route, to put a route away and just look at the map. Plan brings it back, and nothing moves the map unless you ask.

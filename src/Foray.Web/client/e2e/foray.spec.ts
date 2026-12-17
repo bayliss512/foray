@@ -40,7 +40,7 @@ test('opens quietly: a map, no panel and no route', async ({ page }, info) => {
   await open(page);
   await expect(page.locator('#panel')).toBeHidden();
   await expect(page.locator('#trip-bar')).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Mushrooms' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Mushrooms', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await draw(page);
   await page.screenshot({ path: `${shots}/${info.project.name}-map.png` });
 });
@@ -49,6 +49,12 @@ test('says hello once, and never gets in the way', async ({ page }) => {
   await open(page);
   const hello = page.getByRole('region', { name: 'Find something wild' });
   await expect(hello).toBeVisible();
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: 600 });  // a small phone or a short window
+  const box = (await hello.boundingBox())!;
+  expect(box.y).toBeGreaterThan(90);
+  expect(box.y + box.height).toBeLessThan(600);
+  await page.setViewportSize(size);
   const { x, y } = await clear(page);
   await page.mouse.click(x, y - 100);
   await expect(hello).toBeHidden();
@@ -60,6 +66,23 @@ test('says hello once, and never gets in the way', async ({ page }) => {
   await page.getByRole('button', { name: 'Plan a walk' }).click();
   await expect(page.getByRole('slider', { name: 'Distance' })).toBeVisible();
   await expect(hello).toBeHidden();
+});
+
+test('says what is in season, or what comes next', async ({ page }, info) => {
+  await page.clock.setFixedTime(new Date('2026-12-16T12:00:00'));
+  await open(page);
+  await page.locator('#welcome').getByRole('button', { name: /^Oyster mushrooms/ }).click();
+  await expect(page.locator('.species details[open] strong').first()).toHaveText('Oyster mushrooms');
+  await expect(page.getByText('not enough to identify anything')).toBeAttached();
+  await tab(page, 'plan').click();
+  await expect(page.locator('#results .season')).toContainText('In season now, in December');
+  if (process.env.LOOK) await page.screenshot({ path: `${process.env.LOOK}/season-${info.project.name}.png` });
+  await page.getByRole('radio', { name: 'Berries' }).check({ force: true });
+  await expect(page.locator('#results .season')).toContainText('Few berries and fruits are in season');
+  await page.clock.setFixedTime(new Date('2027-02-10T12:00:00'));
+  await page.evaluate(() => localStorage.removeItem('welcomed'));
+  await page.goto('/');
+  await expect(page.locator('#welcome .season')).toContainText(/Next up: .*, from (March|April)/);
 });
 
 test('a suggested start leads to a route, with the details folded away', async ({ page }, info) => {
@@ -208,6 +231,7 @@ test('suggests somewhere to park', async ({ page }) => {
 test('saves pins for this browser, then to an account', async ({ page }, info) => {
   await open(page);
   await draw(page);
+  await page.getByRole('button', { name: 'Just explore' }).click();
   await menu(page, 'Save a pin');
   await page.getByRole('textbox', { name: 'Name' }).fill('Oak ridge');
   await page.getByRole('button', { name: 'Save pin' }).click();

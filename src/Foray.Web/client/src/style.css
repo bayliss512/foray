@@ -225,6 +225,17 @@ main { position: fixed; inset: 0; }
 .words li { display: flex; gap: .6rem; padding: .22rem 0; counter-increment: step; }
 .words li::before { content: counter(step); width: 1.4rem; color: var(--soft); font-variant-numeric: tabular-nums; }
 .words li small { margin-left: auto; white-space: nowrap; }
+.season h3 { margin-bottom: .45rem; font-size: .95rem; }
+.season > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .45rem; }
+.season button { display: flex; align-items: center; gap: .6rem; padding: .35rem .5rem .35rem .35rem; background: var(--paper); border: 1px solid var(--line); border-radius: var(--round); text-align: left; line-height: 1.2; }
+.season button:hover { background: var(--sunk); border-color: var(--line-strong); }
+.season img { width: 48px; height: 48px; flex: none; object-fit: cover; border-radius: 9px; }
+.season button span, .season button small { display: block; min-width: 0; max-width: none; text-align: left; }
+.season strong { font-size: .9rem; }
+.season .hint { margin-top: .4rem; }
+.season.quiet { color: var(--soft); }
+#results > .season { margin-bottom: 1.1rem; }
+#results .season button:nth-child(3) { display: none; }  /* two fit side by side in the panel */
 .suggestions p { margin-bottom: .45rem; }
 .suggestions > div { display: grid; gap: .45rem; }
 .suggestions button { display: flex; align-items: center; gap: .7rem; padding: .5rem .7rem; background: var(--paper); border: 1px solid var(--line); border-radius: var(--round); text-align: left; font-weight: 700; color: var(--ink); }
@@ -328,6 +339,7 @@ div.empty .art { width: 64px; height: 64px; }
 .welcome .scene { margin-bottom: -2px; background: linear-gradient(#123024, #2a5a41); }
 .welcome .inside { display: grid; gap: .6rem; padding: 1rem 1.3rem 1.2rem; }
 .welcome h2 { font-size: 1.5rem; }
+@media (max-height: 700px) { .welcome { max-height: calc(100dvh - 190px); overflow-y: auto; } .welcome #welcome-scene { display: none; } }
 
 /* Right-click menu */
 .menu { position: fixed; z-index: 14; width: 246px; padding: .3rem 0; background: var(--paper); border: 1px solid var(--line); border-radius: var(--round); box-shadow: var(--shadow); }
@@ -435,6 +447,7 @@ dialog .primary { width: 100%; min-height: 44px; }
   .welcome { left: 10px; right: 10px; bottom: 68px; transform: none; width: auto; }
   .welcome .inside { padding: .8rem 1rem 1rem; }
   .welcome .actions button { flex: 1 1 auto; }
+  .welcome .season button:nth-child(3) { display: none; }
   .sheet { padding: .9rem 1rem 1.5rem; }
   .layers, .open .layers { left: 10px; bottom: 70px; }
   .open .layers { display: none; }

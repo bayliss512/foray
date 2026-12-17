@@ -33,6 +33,33 @@ export function findSpecies(guide: Guide, query: string): { species: Species; su
   }).sort((a, b) => a.rank - b.rank).map(({ species, sure }) => ({ species, sure }));
 }
 
+/** A few things worth looking for this month, or when the next one starts. Poisonous species are never put forward. */
+export function seasonPicks(guide: Guide, region: string, month: number, group: Species['group'] | null = null): { now: Species[]; next: { species: Species; month: number } | null } {
+  const harmless = guide.species.filter((s) => s.regions[region] && (!group || s.group === group) && s.use !== 'poisonous' && s.use !== 'deadly')
+    .sort((a, b) => b.regions[region].seen - a.regions[region].seen);
+  const here = harmless.filter((s) => inSeason(s, region, month)), wanted = here.filter(sought);
+  // One of each kind comes before a second of any, and something people eat before something they only admire.
+  const varied = (['mushrooms', 'berries', 'plants'] as const).flatMap((g) => wanted.filter((s) => s.group === g).map((species, rank) => ({ species, rank })))
+    .sort((a, b) => a.rank - b.rank).map((x) => x.species);
+  const now = [...varied, ...here.filter((s) => !sought(s))].slice(0, 3);
+  if (now.length) return { now, next: null };
+  for (let ahead = 1; ahead < 12; ahead++) {
+    const then = ((month - 1 + ahead) % 12) + 1, species = harmless.find((s) => sought(s) && inSeason(s, region, then));
+    if (species) return { now, next: { species, month: then } };
+  }
+  return { now, next: null };
+}
+
+/** The picks with a photo each. Choosing one opens its guide entry, warnings included. */
+export function seasonStrip(guide: Guide, region: string, month: number, group: Species['group'] | null, pick: (s: Species) => void): HTMLElement | null {
+  const { now, next } = seasonPicks(guide, region, month, group), place = guide.regions.find((r) => r.id === region)!.name, what = group ? GROUP[group][1] : 'finds';
+  if (!now.length) return next && el('p', { class: 'season quiet' }, `Few ${what} are in season in the ${place} in ${MONTHS[month - 1]}. Next up: ${next.species.name.toLowerCase()}, from ${MONTHS[next.month - 1]}.`);
+  return el('div', { class: 'season' }, el('h3', {}, `In season now, in ${MONTHS[month - 1]}`),
+    el('div', {}, ...now.map((s) => el('button', { type: 'button', click: () => pick(s) },
+      el('img', { src: `/map/photos/${s.id}-small.webp`, alt: '', width: '48', height: '48', decoding: 'async' }), el('span', {}, el('strong', {}, s.name), el('small', { class: `use ${s.use}` }, USE[s.use]))))),
+    el('p', { class: 'hint' }, `Across the ${place}. Never eat anything you can't identify with certainty.`));
+}
+
 /** State outlines and region names for the map, colored and captioned from the guide. */
 export function regionLayers(geo: Geography, guide: Guide, month: number) {
   const of = new Map(guide.regions.flatMap((r) => r.states.map((s) => [s, r.id])));

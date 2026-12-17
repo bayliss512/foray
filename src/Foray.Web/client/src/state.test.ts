@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Guide } from './api';
-import { findSpecies, spans } from './guide';
+import { findSpecies, seasonPicks, spans } from './guide';
 import { eligible, never } from './national';
 import { phone } from './results';
 import { duration, fromQuery, miles, newTrip, percentages, toQuery } from './state';
@@ -43,6 +43,19 @@ describe('wording', () => {
   it('formats US phone numbers and leaves others alone', () => {
     expect(phone('+14025551234')).toBe('(402) 555-1234');
     expect(phone('+442071234567')).toBe('+442071234567');
+  });
+});
+
+describe('what is in season', () => {
+  const entry = (id: string, group: string, use: string, seen: number, months: number[]) => ({ id, group, use, regions: { plains: { seen, months } } });
+  const guide = { species: [entry('galerina', 'mushrooms', 'deadly', 999, [12]), entry('turkey-tail', 'mushrooms', 'inedible', 700, [12]), entry('oyster', 'mushrooms', 'eaten', 200, [9, 12]),
+    entry('chicken', 'mushrooms', 'eaten', 400, [9]), entry('persimmon', 'berries', 'eaten', 50, [9]), entry('morel', 'mushrooms', 'eaten', 230, [4])] } as unknown as Guide;
+  const ids = (month: number) => seasonPicks(guide, 'plains', month).now.map((s) => s.id);
+  it('puts food first and never suggests anything poisonous', () => expect(ids(12)).toEqual(['oyster', 'turkey-tail']));
+  it('mixes the kinds', () => expect(ids(9)).toEqual(['chicken', 'persimmon', 'oyster']));
+  it('looks ahead when nothing is out, past the end of the year', () => {
+    expect(seasonPicks(guide, 'plains', 1)).toMatchObject({ now: [], next: { species: { id: 'morel' }, month: 4 } });
+    expect(seasonPicks(guide, 'plains', 10)).toMatchObject({ now: [], next: { species: { id: 'oyster' }, month: 12 } });
   });
 });
 

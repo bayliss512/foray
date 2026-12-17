@@ -4,7 +4,7 @@ import './style.css';
 import * as api from './api';
 import { art, scene, type ArtName } from './art';
 import { $, action, el, toast } from './dom';
-import { findSpecies, GuidePanel, regionLayers, regionOf } from './guide';
+import { findSpecies, GuidePanel, regionLayers, regionOf, seasonStrip } from './guide';
 import { drawBadges, icon, type IconName } from './icons';
 import { calm, MapView, type Role, type Thing } from './map';
 import { closeMenu, openMenu } from './menu';
@@ -87,17 +87,26 @@ async function begin() {
     else changeTrip(() => { if (role === 'end') trip.end = p; else trip[role][i] = p; });
   };
   map.onPin = pinCard;
-  guide = new GuidePanel($('guide-panel'), species, { region: 'plains', see: (r) => { if (phone.matches) closePanel(); seeRegion(r.id); } });
+  guide = new GuidePanel($('guide-panel'), species, { region: HOME_REGION, see: (r) => { if (phone.matches) closePanel(); seeRegion(r.id); } });
   $('coverage').textContent = `The map and the guide cover the whole United States. Routes, parking suggestions and numbered spots cover ${meta.area}, with ${Math.round(meta.kilometers / 1.609).toLocaleString()} miles of walkable ways.`;
   $('map').dataset.ready = 'true';
   void pins.load();
   if (trip.start) { openPanel('plan', false); void find(true); void loadParking(trip.start); } else { welcome(); greet(); }
 }
 
+/** Where Omaha is, and the only place routes cover. */
+const HOME_REGION = 'plains';
+function showSpecies(s: api.Species) {
+  openPanel('guide', false);
+  const region = guide.reveal(s);
+  if (region) toast(`The guide doesn't list that here. Showing ${region.name}, where it's seen most.`);
+}
+
 /** A short hello on someone's first visit. Opening anything, or coming by a shared route, skips it. */
 function greet() {
   if (localStorage.getItem('welcomed')) return;
   $('welcome-scene').replaceChildren(scene('welcome'));
+  $('welcome-season').replaceChildren(seasonStrip(book, HOME_REGION, month, null, showSpecies) ?? '');
   $('welcome').hidden = false;
 }
 function greeted() {
@@ -228,6 +237,7 @@ function welcome() {
   $<HTMLDetailsElement>('ask').open = true;
   drawTrip();
   showWelcome(results, trip.mode, GOOD_STARTS[trip.mode], actions);
+  if (trip.mode !== 'scenic') results.prepend(seasonStrip(book, HOME_REGION, month, trip.mode, showSpecies) ?? '');
 }
 
 function render(fit = true) {
@@ -411,9 +421,7 @@ placeSearch(searchBox, $('find-matches'), { pick: (p) => {
 }, guide: { find: (text) => (book ? findSpecies(book, text) : []), pick: (s) => {
   $('find-clear').hidden = false;
   map?.closeCard();
-  openPanel('guide', false);
-  const region = guide.reveal(s);
-  if (region) toast(`The guide doesn't list that here. Showing ${region.name}, where it's seen most.`);
+  showSpecies(s);
 } } });
 searchBox.addEventListener('input', () => { $('find-clear').hidden = !searchBox.value; });
 $('find-clear').addEventListener('click', () => { searchBox.value = ''; $('find-clear').hidden = true; map?.closeCard(); searchBox.focus(); });
