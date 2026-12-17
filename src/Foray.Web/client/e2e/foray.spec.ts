@@ -257,6 +257,23 @@ test('saves pins for this browser, then to an account', async ({ page }, info) =
   await expect(page.locator('.my-pin')).toHaveCount(0);
 });
 
+test('a saved pin points at the place it was saved', async ({ page }) => {
+  await open(page);
+  await draw(page);
+  await page.getByRole('button', { name: 'Just explore' }).click();
+  const { x, y } = await clear(page);
+  await menu(page, 'Save a pin');
+  await page.getByRole('textbox', { name: 'Name' }).fill('Oak ridge');
+  await page.getByRole('button', { name: 'Save pin' }).click();
+  const pin = page.locator('.my-pin');
+  await expect(pin).toBeInViewport({ ratio: 1 });
+  const tip = async () => { const b = (await pin.boundingBox())!; return [b.x + b.width / 2, b.y + b.height]; };
+  await expect.poll(async () => Math.abs((await tip())[0] - x)).toBeLessThan(3);
+  await expect.poll(async () => Math.abs((await tip())[1] - y)).toBeLessThan(3);
+  await pin.click();
+  await expect(page.getByRole('heading', { name: 'Oak ridge' })).toBeVisible();
+});
+
 test('the guide follows the region and the season', async ({ page }, info) => {
   const large: string[] = [];
   page.on('request', (r) => { if (/\/map\/photos\/.*(?<!-small)\.webp$/.test(r.url())) large.push(r.url()); });

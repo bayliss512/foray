@@ -152,7 +152,9 @@ export class MapView {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'my-pin';
-      button.append(icon(PIN_ICON[pin.kind] ?? 'spot'));
+      const drop = document.createElement('span');
+      drop.append(icon(PIN_ICON[pin.kind] ?? 'spot'));
+      button.append(drop);
       button.setAttribute('aria-label', `Your pin: ${pin.name}`);
       button.title = pin.name;
       button.addEventListener('click', (e) => { e.stopPropagation(); this.onPin(pin); });

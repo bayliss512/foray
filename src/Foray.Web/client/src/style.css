@@ -359,14 +359,17 @@ div.empty .art { width: 64px; height: 64px; }
 [data-theme='dark'] .start-pin span { color: #0d1726; }
 .start-pin.below { display: flex; flex-direction: column-reverse; }
 .start-pin.below::after { margin: 0 auto -2px; }
-.spot-pin, .trip-point, .my-pin { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 2px solid #fff; border-radius: 50%; background: var(--route); color: #fff; font-weight: 650; font-size: .85rem; box-shadow: var(--shadow); }
+/* MapLibre places markers with `transform`. Never rotate, scale or translate a marker itself, only what's inside: it would move. */
+.spot-pin, .trip-point, .my-pin span { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 2px solid #fff; border-radius: 50%; background: var(--route); color: #fff; font-weight: 650; font-size: .85rem; box-shadow: var(--shadow); }
 [data-theme='dark'] .spot-pin { color: #0d1726; }
 .spot-pin { z-index: 2; }
 .spot-pin.active { width: 36px; height: 36px; z-index: 4; outline: 3px solid var(--rail-on); }
 .trip-point { z-index: 3; background: #17392b; cursor: grab; }
 .trip-point.avoid { background: #c22f2f; }
 .trip-point svg, .my-pin svg { width: 16px; height: 16px; }
-.my-pin { width: 34px; height: 34px; border-radius: 50% 50% 50% 3px; rotate: -45deg; background: #b93f1d; }
+/* The extra 7px is the turned corner, so the tip touches the place. */
+.my-pin { z-index: 2; padding: 0 0 7px; border: 0; background: none; box-shadow: none; }
+.my-pin span { width: 34px; height: 34px; border-radius: 50% 50% 50% 3px; rotate: -45deg; background: #b93f1d; }
 .my-pin svg { rotate: 45deg; }
 .maplibregl-popup-content { padding: .9rem 1rem 1rem; background: var(--paper); border-radius: var(--round); box-shadow: var(--shadow); font: inherit; }
 .maplibregl-popup-content > div { display: grid; gap: .35rem; min-width: 210px; max-height: 46dvh; margin: -4px; padding: 4px; overflow-y: auto; }
@@ -468,7 +471,8 @@ dialog .primary { width: 100%; min-height: 44px; }
   .grows { animation: grow .7s cubic-bezier(.3, 1.5, .5, 1) backwards; transform-origin: 24px 46px; }
   g:nth-of-type(2n) > .grows { animation-delay: .12s; }
   g:nth-of-type(3n) > .grows { animation-delay: .2s; }
-  .spot-pin, .my-pin { animation: pop .35s cubic-bezier(.3, 1.6, .5, 1) backwards; }
+  .spot-pin { animation: fade .25s ease-out; }
+  .my-pin span { animation: pop .35s cubic-bezier(.3, 1.6, .5, 1) backwards; }
   .chips button svg, .modes svg, .rail .brand svg { transition: rotate .25s, scale .25s, filter .2s; }
   .chips button:hover svg, .modes label:hover svg, .rail .brand:hover svg { rotate: -8deg; scale: 1.12; }
   .modes input:checked + span svg { scale: 1.1; }
