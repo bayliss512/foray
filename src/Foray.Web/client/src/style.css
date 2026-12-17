@@ -102,7 +102,7 @@ main { position: fixed; inset: 0; }
 .search input { min-height: 46px; border: 0; background: none; text-overflow: ellipsis; }
 .search input:focus-visible { outline: none; }
 .search:focus-within { outline: 3px solid var(--link); }
-.chips { display: flex; flex-wrap: wrap; gap: 7px; min-width: 0; padding-top: 4px; }
+.chips { display: flex; gap: 7px; min-width: 0; padding-top: 4px; }
 .chips button { display: flex; align-items: center; gap: .35rem; min-height: 38px; padding: 0 .8rem 0 .6rem; background: var(--paper); border: 1px solid transparent; border-radius: 19px; box-shadow: var(--shadow); font-size: .88rem; font-weight: 550; white-space: nowrap; }
 .chips button:hover { background: var(--sunk); }
 .chips button:not([aria-pressed='true']) svg { filter: saturate(.25) opacity(.7); }
@@ -402,8 +402,17 @@ dialog .primary { width: 100%; min-height: 44px; }
 .reveal { position: absolute; right: 4px; top: 4px; bottom: 4px; padding: 0 .7rem; background: none; border: 0; color: var(--link); font-weight: 550; }
 .swap button { padding: 0; background: none; border: 0; color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
 
+/* When the buttons don't fit beside the search box they get a row of their own, which scrolls if it has to. */
+@media (min-width: 801px) and (max-width: 1700px) {
+  .open .top { flex-wrap: wrap; }
+  .open .chips { order: 3; max-width: calc(100% + 16px); margin: -4px -8px 0; padding: 2px 8px 10px; overflow-x: auto; scrollbar-width: thin; }
+}
+@media (min-width: 801px) and (max-width: 1320px) {
+  .top { flex-wrap: wrap; }
+  .chips { order: 3; max-width: calc(100% + 16px); margin: -4px -8px 0; padding: 2px 8px 10px; overflow-x: auto; scrollbar-width: thin; }
+}
 @media (min-width: 801px) and (max-width: 1250px) {
-  .search { width: 250px; }
+  .search { width: min(250px, calc(100% - 130px)); }
   .open .chips button { padding: 0 .6rem; }
 }
 

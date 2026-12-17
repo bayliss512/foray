@@ -386,6 +386,28 @@ test('handles location being turned off', async ({ page, context }) => {
   await expect(page.locator('#toast')).toContainText('Search or choose a spot on the map instead.');
 });
 
+test('the map buttons stay in one row at any window size', async ({ page }, info) => {
+  test.skip(info.project.name === 'phone', 'phones have their own layout');
+  await open(page);
+  for (const panel of [false, true]) {
+    if (panel) await tab(page, 'pins').click();
+    for (const width of [810, 1000, 1240, 1260, 1310, 1330, 1360, 1690, 1710, 1920]) {
+      await page.setViewportSize({ width, height: 700 });
+      const at = await page.evaluate(() => {
+        const box = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+        const chips = [...document.querySelectorAll('#chips button')].map((b) => b.getBoundingClientRect());
+        const row = box('#chips'), account = box('#account'), under = row.top >= box('#search').bottom - 4;
+        return { rows: new Set(chips.map((c) => Math.round(c.top))).size, inside: row.right <= innerWidth, apart: under || Math.max(...chips.map((c) => c.right)) <= account.left, accountOnTop: account.top < 30 };
+      });
+      expect(at, `${width}, panel ${panel}`).toEqual({ rows: 1, inside: true, apart: true, accountOnTop: true });
+    }
+  }
+  await page.setViewportSize({ width: 810, height: 600 });
+  if (process.env.LOOK) await page.screenshot({ path: `${process.env.LOOK}/narrow.png` });
+  await page.getByRole('button', { name: 'Restrooms' }).click();
+  await expect(page.getByRole('button', { name: 'Restrooms' })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('never scrolls sideways', async ({ page }) => {
   await openRoute(page);
   for (const name of ['plan', 'guide', 'pins', 'about']) {
