@@ -23,6 +23,8 @@ async function openRoute(page: Page, url = ZORINSKY) {
   await open(page, url);
   await expect(heading(page)).toHaveText(/mi (berry|mushroom|scenic) /);
 }
+/** With a route showing, the questions fold into one line. This opens them again. */
+const change = (page: Page) => page.locator('#ask > summary').click();
 /** A point on the map that no panel, bar or button covers. */
 async function clear(page: Page, dx = 0, dy = 0) {
   const phone = page.viewportSize()!.width < 800;
@@ -43,6 +45,23 @@ test('opens quietly: a map, no panel and no route', async ({ page }, info) => {
   await page.screenshot({ path: `${shots}/${info.project.name}-map.png` });
 });
 
+test('says hello once, and never gets in the way', async ({ page }) => {
+  await open(page);
+  const hello = page.getByRole('region', { name: 'Find something wild' });
+  await expect(hello).toBeVisible();
+  const { x, y } = await clear(page);
+  await page.mouse.click(x, y - 100);
+  await expect(hello).toBeHidden();
+  await page.reload();
+  await expect(page.locator('#map')).toHaveAttribute('data-ready', 'true');
+  await expect(hello).toBeHidden();
+  await page.evaluate(() => localStorage.removeItem('welcomed'));
+  await page.reload();
+  await page.getByRole('button', { name: 'Plan a walk' }).click();
+  await expect(page.getByRole('slider', { name: 'Distance' })).toBeVisible();
+  await expect(hello).toBeHidden();
+});
+
 test('a suggested start leads to a route, with the details folded away', async ({ page }, info) => {
   await open(page);
   await tab(page, 'plan').click();
@@ -59,6 +78,7 @@ test('a suggested start leads to a route, with the details folded away', async (
 
 test('changes what to look for, distance and route', async ({ page }) => {
   await openRoute(page);
+  await change(page);
   await page.getByRole('radio', { name: 'Mushrooms' }).check({ force: true });
   await expect(heading(page)).toHaveText(/mushroom/);
   await page.getByRole('slider', { name: 'Distance' }).fill('6');
@@ -176,6 +196,7 @@ test('suggests somewhere to park', async ({ page }) => {
   await openRoute(page);
   await tab(page, 'plan').click();
   await tab(page, 'plan').click();
+  await change(page);
   await page.getByRole('combobox', { name: 'Start' }).fill('zorinsky');
   await page.getByRole('option').first().click();
   await page.locator('#parking summary').click();
@@ -312,6 +333,7 @@ test('shares a route by link', async ({ page }) => {
   const before = await heading(page).textContent();
   await page.goto(page.url());
   await expect(heading(page)).toHaveText(before!);
+  await change(page);
   await expect(page.getByRole('combobox', { name: 'Start' })).toHaveValue('Zorinsky Lake Park');
 });
 

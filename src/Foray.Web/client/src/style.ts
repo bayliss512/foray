@@ -21,23 +21,25 @@ export interface Overlays { route: GeoJSON.FeatureCollection; others: GeoJSON.Fe
 
 const PALETTE = {
   light: {
-    land: '#f0f1f0', forest: '#c3dab2', shrub: '#dde6c9', grass: '#e3ebd8', crop: '#f0f1ec', urban: '#e2e3e5', wetland: '#c3dcd3', snow: '#fbfcfd',
-    park: '#b3d49c', protected: '#a9cc94', golf: '#d3e2b9', school: '#e6e4e0', cemetery: '#dbe0cd',
-    water: '#a3cbe0', waterLine: '#7fb2cd', building: '#dcdad4', road: '#ffffff', roadEdge: '#cfcdc6', highway: '#fbe3a1', highwayEdge: '#dcb75b', rail: '#b9b7b0',
-    path: '#8a5a2b', text: '#26292c', textSoft: '#5c6166', waterText: '#1f5d7d', parkText: '#2f5f27', halo: '#ffffff', border: '#8a8f96',
+    land: '#f1f0df', forest: '#a9cf90', shrub: '#cfdfac', grass: '#dde8c0', crop: '#f3eeda', urban: '#e7e1d3', wetland: '#a9d8c4', snow: '#fbfcfa',
+    park: '#93c877', protected: '#86be70', golf: '#c2dd94', school: '#ece0ca', cemetery: '#d3dcbb',
+    water: '#86c8de', waterLine: '#5cadc9', building: '#d9cfbb', road: '#fffdf6', roadEdge: '#cbbfa6', highway: '#fbd27a', highwayEdge: '#d9a03f', rail: '#b8ac98',
+    path: '#8a5228', text: '#26352c', textSoft: '#58655a', waterText: '#175a75', parkText: '#23592b', halo: '#fffdf5', border: '#85897a',
   },
   dark: {
-    land: '#1b1e21', forest: '#22382a', shrub: '#25302a', grass: '#263029', crop: '#24261f', urban: '#22252a', wetland: '#1f3838', snow: '#33383d',
-    park: '#284531', protected: '#2a4a34', golf: '#293d2f', school: '#292a2c', cemetery: '#2a2f2c',
-    water: '#173448', waterLine: '#28556f', building: '#2d3135', road: '#3d4247', roadEdge: '#15181a', highway: '#6a5a30', highwayEdge: '#15181a', rail: '#4a4e52',
-    path: '#c49a63', text: '#eceff1', textSoft: '#a9b0b6', waterText: '#8cc4e2', parkText: '#a5d199', halo: '#15181a', border: '#6c737a',
+    land: '#13201a', forest: '#1c3a29', shrub: '#203426', grass: '#223829', crop: '#212a1d', urban: '#1b2823', wetland: '#173a36', snow: '#33453c',
+    park: '#23492f', protected: '#255234', golf: '#2a4b2f', school: '#262c24', cemetery: '#243128',
+    water: '#123c50', waterLine: '#266079', building: '#293831', road: '#3c4c43', roadEdge: '#0e1813', highway: '#7a612c', highwayEdge: '#0e1813', rail: '#46564c',
+    path: '#d0a36c', text: '#e9f1e6', textSoft: '#a8baac', waterText: '#8ccbe2', parkText: '#a3d695', halo: '#0e1813', border: '#6b7d71',
   },
 } as const;
 
+/** Ground is marked in chanterelle gold and berry pink. Darker shades went brown over the green of the woods. */
 export const MODE_COLOR: Record<Theme, Record<Mode, string>> = {
-  light: { mushrooms: '#b3401a', berries: '#8a1f5c', scenic: '#0f5c8c' },
-  dark: { mushrooms: '#ff9a66', berries: '#f08fc6', scenic: '#7cc8ee' },
+  light: { mushrooms: '#ffb000', berries: '#c2259b', scenic: '#0f6f8c' },
+  dark: { mushrooms: '#ffbe4d', berries: '#f078cc', scenic: '#7cc8ee' },
 };
+const EDGE: Record<Theme, Record<Ground, string>> = { light: { mushrooms: '#c96a00', berries: '#8f1b72' }, dark: { mushrooms: '#ffbe4d', berries: '#f078cc' } };
 export const halo = (theme: Theme) => PALETTE[theme].halo;
 
 type Stops = [zoom: number, width: number][];
@@ -104,13 +106,13 @@ export function buildStyle(view: View, data: Overlays): StyleSpecification {
     layout: { 'symbol-placement': 'line', 'text-field': ['get', field], 'text-font': [font], 'text-size': 11 },
     paint: { 'text-color': color, 'text-halo-color': c.halo, 'text-halo-width': 1.4 },
   } as unknown as LayerSpecification);
-  /** A round badge, with its name beside it once there's room. */
+  /** A drawing, with its name beside it once there's room. */
   const badges = (id: string, from: object, layer: string | null, filter: unknown, options: { image?: unknown; name?: string; minzoom: number; names?: number; layout?: object }): LayerSpecification => ({
     ...from, id, type: 'symbol', ...(layer && { 'source-layer': layer }), filter, minzoom: options.minzoom,
     layout: {
-      'icon-image': options.image ?? ['get', 'kind'], 'icon-size': fade(9, 0.72, 14, 1), 'icon-padding': 3,
+      'icon-image': options.image ?? ['get', 'kind'], 'icon-size': fade(9, 0.64, 14, 1), 'icon-padding': 1,
       'text-field': ['step', ['zoom'], '', options.names ?? 14, ['coalesce', ['get', options.name ?? 'name'], '']], 'text-font': ['Noto Sans Medium'], 'text-size': 11.500,
-      'text-anchor': 'top', 'text-offset': [0, 1.200], 'text-optional': true, 'text-max-width': 9, ...options.layout,
+      'text-anchor': 'top', 'text-offset': [0, 1.900], 'text-optional': true, 'text-max-width': 9, ...options.layout,
     },
     paint: { 'text-color': c.text, 'text-halo-color': c.halo, 'text-halo-width': 1.500 },
   } as unknown as LayerSpecification);
@@ -127,7 +129,7 @@ export function buildStyle(view: View, data: Overlays): StyleSpecification {
     return [
       patch(`${ground}-fair`, 0.5), patch(ground, 1),
       { ...near, id: `near-${ground}-line`, type: 'line', 'source-layer': 'habitat', minzoom: 12, filter: ['==', ['get', 'kind'], ground], layout: how,
-        paint: { 'line-color': color, 'line-width': 1.200, 'line-opacity': Math.min(1, view.strength + 0.15) } },
+        paint: { 'line-color': EDGE[theme][ground], 'line-width': 1.200, 'line-opacity': Math.min(1, view.strength + 0.15) } },
     ];
   };
   const farHabitat = (ground: Ground): LayerSpecification => ({

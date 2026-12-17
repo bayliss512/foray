@@ -104,7 +104,7 @@ export class GuidePanel {
     const only = el('input', { type: 'checkbox', change: () => { this.now = only.checked; this.draw(); this.into.querySelector<HTMLElement>('#in-season')?.focus(); }, id: 'in-season', ...(this.now && { checked: '' }) });
     this.into.replaceChildren(
       el('div', { class: 'guide-head' },
-        el('div', { class: 'region-row' }, el('label', { for: 'region' }, 'Region'), choose, el('button', { type: 'button', class: 'small-button', click: () => this.options.see(name) }, 'Show on map')),
+        el('div', { class: 'region-row' }, el('label', { for: 'region', class: 'sr' }, 'Region'), choose, el('button', { type: 'button', class: 'small-button', click: () => this.options.see(name) }, 'Show on map')),
         el('p', { class: 'hint' }, name.states.join(', ')),
         el('div', { class: 'tabs', role: 'group', 'aria-label': 'Kind' }, tab('mushrooms'), tab('berries'), tab('plants')),
         el('label', { class: 'check' }, only, `Only what's in season in ${MONTHS[month - 1]}`)),

@@ -6,7 +6,7 @@ Built on [Overture Maps](https://overturemaps.org/) data. The map and guide cove
 
 **Try it: [foray.ashleybayliss.com](https://foray.ashleybayliss.com/)**
 
-![Foray's map of Omaha with promising mushroom ground shaded, and icons for mushrooms, woods and camps](docs/screenshots/desktop-map.png)
+![Foray's map of Omaha with a short welcome, promising mushroom ground shaded, and drawings marking mushrooms, woods and camps](docs/screenshots/desktop-map.png)
 
 | A route | The field guide | Phone |
 |---|---|---|
@@ -35,6 +35,7 @@ I used Claude throughout, and **Claude wrote the code**. The direction, the deci
 | **The second version:** a national map, a regional guide, saved pins, parking, a right-click menu, layers, and a quieter field-manual panel that starts closed | How to do it: finding habitat in the browser, the tile pipeline, the guide's entries and how they're checked |
 | Spotting that clicks moved the start, that a route couldn't be turned off, and that street-side path lines were wrong | Fixing those, and finding that Overture's ready-made tiles drop most roads and park types when zoomed out |
 | Confirming that the mushroom map is fairly accurate around Omaha | |
+| **The third look:** calling the second one corporate and lifeless, and asking for living artwork, softer colors, a plainer font, a sidebar that stands apart from the map, and far fewer numbers at once | The drawings (SVG, in `art.ts`), the forest palette, and folding a route down to two sentences |
 
 Claude named the four places used to check the scoring (Fontenelle Forest, Zorinsky Lake, Chalco Hills and the Keystone Trail). I'd been about to name the same ones.
 
@@ -52,7 +53,7 @@ Claude named the four places used to check the scoring (Fontenelle Forest, Zorin
 
 ## What it does
 
-- **Opens on a map, not a form.** The side panel stays closed until something needs it, and details stay folded until asked for (designers call this progressive disclosure).
+- **Opens on a map, not a form.** A short welcome offers three ways in and shows once. The side panel stays closed until something needs it, and details stay folded until asked for (designers call this progressive disclosure).
 - **Shows where to look.** Promising ground is shaded or hatched, with adjustable strength. Icons mark the best spots, woods, camps, parking, food and restrooms.
 - **Says what grows there.** 79 wild foods and poisonous look-alikes across 11 regions: mushrooms and truffles, berries and fruits, nuts and greens. Each has the months it's found, what it's mistaken for, and whether it's poisonous. Search finds them by name.
 - **Stays out of the way.** Click Foray, or Hide on the route, to put a route away and just look at the map. Plan brings it back, and nothing moves the map unless you ask.

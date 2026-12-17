@@ -1,5 +1,6 @@
 import type { Details, Mode, Parking, Place, Plan, Problem, Route, Stop } from './api';
 import { el, webLink, type Child } from './dom';
+import { art, type ArtName } from './art';
 import { icon } from './icons';
 import { duration, miles, percentages } from './state';
 
@@ -17,6 +18,7 @@ export interface Actions {
 }
 
 const NOUN: Record<Mode, string> = { mushrooms: 'mushroom', berries: 'berry', scenic: 'scenic' };
+const GROUND: Record<Mode, string> = { mushrooms: 'good mushroom ground', berries: 'good berry ground', scenic: '' };
 const HABITAT: Record<Mode, string> = { mushrooms: 'Damp woods', berries: 'Woodland edge', scenic: '' };
 const SHAPE = { loop: 'loop', 'out-and-back': 'out-and-back', 'one-way': 'one-way walk' } as const;
 export const KIND_NAME: Record<string, string> = {
@@ -39,28 +41,38 @@ export const openSection = (id: string) => {
   if (details) details.open = true;
 };
 
+/** The route in a sentence or two, so nobody has to read a table to decide. */
+function gist(mode: Mode, r: Route) {
+  const share = r.habitatLength / r.length, amount = share > 0.95 ? 'Nearly all' : share > 0.5 ? 'Most' : share > 0.2 ? 'Some' : 'A little';
+  return el('p', { class: 'gist' }, 'About ', el('strong', {}, duration(r.length, 20)), ' on foot',
+    r.trailShare > 0.85 ? ', nearly all on trails' : r.trailShare > 0.5 ? ', mostly on trails' : '', '.',
+    GROUND[mode] && r.habitatLength >= 60 ? ` ${amount} of it is ${GROUND[mode]}.` : '');
+}
+
 /** The answer first: what, how far, how long. Everything else is one click further in. */
 export function showPlan(into: HTMLElement, plan: Plan, index: number, actions: Actions) {
   const route = plan.routes[index], forage = plan.mode !== 'scenic';
   const button = (run: (b: HTMLButtonElement) => void, text: string, attributes = {}) =>
     el('button', { type: 'button', ...attributes, click: (e) => run(e.currentTarget as HTMLButtonElement) }, text);
   into.replaceChildren(el('article', { class: 'result' },
-    el('h3', { class: 'title' }, routeTitle(plan.mode, route)),
-    route.parks.length > 0 && el('p', { class: 'through' }, `Through ${list(route.parks.slice(0, 3))}`),
+    el('header', {}, art(plan.mode === 'mushrooms' ? 'mushroom' : plan.mode === 'berries' ? 'berry' : 'scenic'), el('div', {}, el('h3', { class: 'title' }, routeTitle(plan.mode, route)),
+    route.parks.length > 0 && el('p', { class: 'through' }, `Through ${list(route.parks.slice(0, 3))}`))),
+    gist(plan.mode, route),
     plan.note && el('p', { class: 'note' }, plan.note),
     plan.suggestions.length > 0 && suggestions(plan.suggestions, 'Better places to start:', actions),
-    el('table', { class: 'facts' }, el('tbody', {},
-      fact('Walking', duration(route.length, 20)), fact('Running', duration(route.length, 10)),
-      forage && fact(HABITAT[plan.mode], route.habitatLength >= 60 ? miles(route.habitatLength) : 'None'),
-      fact('On trails', `${Math.round(route.trailShare * 100)}%`))),
+    el('div', { class: 'actions main' }, button(actions.locate, 'See on map', { class: 'primary' }), button(actions.download, 'Download GPX')),
     plan.routes.length > 1 && alternatives(plan, index, actions),
-    el('div', { class: 'actions' }, button(actions.download, 'Download GPX', { class: 'primary' }), button(actions.locate, 'See on map'), button(actions.share, 'Copy link'), button(actions.clear, 'Clear route')),
     forage && el('p', { class: 'warning' }, el('strong', {}, 'Promising ground, not a confirmed find. '), "Check the land manager's rules before picking, and never eat anything you can't identify with certainty."),
     el('div', { class: 'sections' },
       route.spots.length > 0 && section('spots', forage ? 'Where to look' : "What you'll pass", String(route.spots.length), spots(plan.mode, route, actions)),
       route.stops.length > 0 && section('stops', 'Food, water and restrooms', String(route.stops.length), stops(route.stops, actions)),
+      section('numbers', 'Time and distance', '', el('table', { class: 'facts' }, el('tbody', {},
+        fact('Walking', duration(route.length, 20)), fact('Running', duration(route.length, 10)),
+        forage && fact(HABITAT[plan.mode], route.habitatLength >= 60 ? miles(route.habitatLength) : 'None'),
+        fact('On trails', `${Math.round(route.trailShare * 100)}%`)))),
       section('underfoot', "What you'll walk on", route.bareLength < 30 ? '' : `${miles(route.bareLength)} without a sidewalk`, ...underfoot(route)),
-      section('words', 'The route in words', '', el('ol', {}, ...route.legs.map((l) => el('li', {}, el('span', {}, l.name), el('small', {}, miles(l.length)))))))));
+      section('words', 'The route in words', '', el('ol', {}, ...route.legs.map((l) => el('li', {}, el('span', {}, l.name), el('small', {}, miles(l.length))))))),
+    el('div', { class: 'actions quiet' }, button(actions.share, 'Copy link'), button(actions.clear, 'Clear route'))));
 }
 
 const fact = (name: string, value: string) => el('tr', {}, el('th', { scope: 'row' }, name), el('td', {}, value));
@@ -125,15 +137,15 @@ export function contact(d: Details): HTMLElement | null {
 }
 export const phone = (raw: string) => raw.replace(/^\+?1?[\s-]?\(?(\d{3})\)?[\s-]?(\d{3})[\s-]?(\d{4})$/, '($1) $2-$3');
 
-function suggestions(places: Place[], title: string, actions: Actions) {
+function suggestions(places: Place[], title: string, actions: Actions, drawing: ArtName = 'forest') {
   return el('div', { class: 'suggestions' }, el('p', {}, title),
-    el('div', {}, ...places.map((p) => el('button', { type: 'button', click: () => actions.pickPlace(p) }, p.name ?? 'Unnamed place'))));
+    el('div', {}, ...places.map((p) => el('button', { type: 'button', click: () => actions.pickPlace(p) }, art(drawing), p.name ?? 'Unnamed place'))));
 }
 
 /** Shown before there's a start, so the empty panel still offers a way in. */
 export function showWelcome(into: HTMLElement, mode: Mode, places: Place[], actions: Actions) {
   const what = { mushrooms: 'Good mushroom ground to begin from:', berries: 'Good berry ground to begin from:', scenic: 'Good views to begin from:' }[mode];
-  into.replaceChildren(suggestions(places, what, actions));
+  into.replaceChildren(suggestions(places, what, actions, mode === 'scenic' ? 'scenic' : 'forest'));
 }
 
 const TITLES: Record<string, string> = {

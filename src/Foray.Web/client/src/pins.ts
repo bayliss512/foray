@@ -1,4 +1,5 @@
 import * as api from './api';
+import { art } from './art';
 import { $, el, toast } from './dom';
 import { icon } from './icons';
 import { PIN_ICON } from './map';
@@ -66,7 +67,7 @@ export class Pins {
       pins.length ? el('ul', { class: 'pins' }, ...pins.map((p) => el('li', {},
         el('button', { type: 'button', class: 'go', click: () => this.options.go(p) }, el('span', { class: 'badge' }, icon(PIN_ICON[p.kind] ?? 'spot')), el('span', {}, el('strong', {}, p.name), p.note && el('small', {}, p.note))),
         el('button', { type: 'button', class: 'plain', 'aria-label': `Remove ${p.name}`, click: () => void this.remove(p) }, icon('close')))))
-        : el('p', { class: 'empty' }, 'No pins yet. Right-click the map, or press and hold on a phone, and choose “Save a pin”.'),
+        : el('div', { class: 'empty' }, art('leaf'), el('h3', {}, 'No pins yet'), el('p', {}, 'Found a good spot? Right-click the map, or press and hold on a phone, and choose “Save a pin”.')),
       user ? el('p', { class: 'hint' }, `Saved to ${user}'s account.`)
         : el('div', { class: 'aside' }, el('p', {}, 'Pins are tied to this browser by a cookie. Sign in to use them on your other devices.'), el('button', { type: 'button', click: () => this.account() }, 'Sign in or create an account')));
     this.options.changed(pins);

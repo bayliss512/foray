@@ -1,3 +1,5 @@
+import { sticker, type ArtName } from './art';
+
 /** Every symbol Foray draws, on the map and in the interface. Drawn on a 24-unit square, as outlines. */
 export const ICON = {
   mushroom: '<path d="M3 12.500C3 7 7 3.500 12 3.500s9 3.500 9 9c0 1-4 1.800-9 1.800s-9-.8-9-1.800z"/><path d="M9.500 14.300c.4 2.700-.5 4.400-.7 5.700 1.500 1 5 1 6.400 0-.2-1.300-1.100-3-.7-5.700"/>',
@@ -41,22 +43,19 @@ export function icon(name: IconName): SVGSVGElement {
   return svg;
 }
 
-/** Places drawn on the map, with the color of their badge. */
+/** Places drawn on the map, and the drawing each one gets. */
 export const BADGES = {
-  mushrooms: ['mushroom', '#b3401a'], berries: ['berry', '#8a1f5c'], forest: ['forest', '#2e6b3a'], camp: ['camp', '#7a4a1e'],
-  parking: ['parking', '#1f5fa8'], coffee: ['coffee', '#6b4a2f'], treats: ['coffee', '#6b4a2f'], food: ['food', '#b0581a'],
-  groceries: ['groceries', '#4c6b1f'], toilets: ['toilets', '#44586b'], drinking_water: ['water', '#1b7f95'],
-} as const satisfies Record<string, readonly [IconName, string]>;
+  mushrooms: 'mushroom', berries: 'berry', forest: 'forest', camp: 'camp', parking: 'parking', coffee: 'coffee', treats: 'treats',
+  food: 'food', groceries: 'groceries', toilets: 'toilets', drinking_water: 'water',
+} as const satisfies Record<string, ArtName>;
 export type Badge = keyof typeof BADGES;
 
 /** Draw every badge once, ready to hand to the map whenever its style changes. */
 export async function drawBadges(): Promise<Map<string, ImageData>> {
-  const size = 52, done = new Map<string, ImageData>();
-  await Promise.all(Object.entries(BADGES).map(async ([kind, [name, color]]) => {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="-5 -5 34 34" fill="none" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="12" cy="12" r="16" fill="#fff"/><circle cx="12" cy="12" r="14.300" fill="${color}"/><g stroke="#fff" stroke-width="1.900" transform="translate(2.200 2.200) scale(.82)">${ICON[name]}</g></svg>`;
+  const size = 92, done = new Map<string, ImageData>();
+  await Promise.all(Object.entries(BADGES).map(async ([kind, name]) => {
     const image = new Image(size, size);
-    image.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+    image.src = `data:image/svg+xml,${encodeURIComponent(sticker(name, size))}`;
     await image.decode();
     const g = Object.assign(document.createElement('canvas'), { width: size, height: size }).getContext('2d')!;
     g.drawImage(image, 0, 0);

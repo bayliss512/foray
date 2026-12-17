@@ -1,9 +1,8 @@
-import '@fontsource/barlow-condensed/latin-600.css';
-import '@fontsource/barlow-condensed/latin-700.css';
-import '@fontsource-variable/instrument-sans';
+import '@fontsource-variable/nunito';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 import * as api from './api';
+import { art, scene, type ArtName } from './art';
 import { $, action, el, toast } from './dom';
 import { findSpecies, GuidePanel, regionLayers, regionOf } from './guide';
 import { drawBadges, icon, type IconName } from './icons';
@@ -17,14 +16,17 @@ import { fromQuery, MOST_POINTS, newTrip, toQuery, type Trip } from './state';
 import type { LayerKey, View } from './style';
 
 for (const slot of document.querySelectorAll<HTMLElement>('[data-icon]')) slot.append(icon(slot.dataset.icon as IconName));
+for (const slot of document.querySelectorAll<HTMLElement>('[data-art]')) slot.append(art(slot.dataset.art as ArtName));
 const results = $('results'), panel = $('panel'), place = $<HTMLInputElement>('place'), slider = $<HTMLInputElement>('miles');
 const phone = matchMedia('(max-width: 800px)');
 
+/** The drawing for each layer, the same one the map uses. */
+const LAYER_ART: Record<LayerKey, ArtName> = { mushrooms: 'mushroom', berries: 'berry', forest: 'forest', camp: 'camp', parking: 'parking', food: 'coffee', restrooms: 'toilets', trails: 'scenic' };
+
 // Settings -------------------------------------------------------------------------------------------
 
-const LAYERS: Record<LayerKey, [IconName, string]> = {
-  mushrooms: ['mushroom', 'Mushrooms'], berries: ['berry', 'Berries'], forest: ['forest', 'Woods'], camp: ['camp', 'Camps'],
-  parking: ['parking', 'Parking'], food: ['coffee', 'Food'], restrooms: ['toilets', 'Restrooms'], trails: ['route', 'Trails'],
+const LAYERS: Record<LayerKey, string> = {
+  mushrooms: 'Mushrooms', berries: 'Berries', forest: 'Woods', camp: 'Camps', parking: 'Parking', food: 'Food', restrooms: 'Restrooms', trails: 'Trails',
 };
 const STANDARD: View = {
   theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', mode: 'mushrooms', fill: 'shade', strength: 0.5, bestOnly: false,
@@ -89,8 +91,25 @@ async function begin() {
   $('coverage').textContent = `The map and the guide cover the whole United States. Routes, parking suggestions and numbered spots cover ${meta.area}, with ${Math.round(meta.kilometers / 1.609).toLocaleString()} miles of walkable ways.`;
   $('map').dataset.ready = 'true';
   void pins.load();
-  if (trip.start) { openPanel('plan', false); void find(true); void loadParking(trip.start); } else welcome();
+  if (trip.start) { openPanel('plan', false); void find(true); void loadParking(trip.start); } else { welcome(); greet(); }
 }
+
+/** A short hello on someone's first visit. Opening anything, or coming by a shared route, skips it. */
+function greet() {
+  if (localStorage.getItem('welcomed')) return;
+  $('welcome-scene').replaceChildren(scene('welcome'));
+  $('welcome').hidden = false;
+}
+function greeted() {
+  if ($('welcome').hidden) return;
+  $('welcome').hidden = true;
+  localStorage.setItem('welcomed', '1');
+}
+// It must never be in the way: touching anything else, or Escape, puts it away.
+document.addEventListener('pointerdown', (e) => { if (!$('welcome').contains(e.target as Node)) greeted(); }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') greeted(); });
+for (const b of document.querySelectorAll<HTMLElement>('[data-welcome]'))
+  b.addEventListener('click', () => { greeted(); if (b.dataset.welcome) openPanel(b.dataset.welcome as PanelName); });
 
 const pins = new Pins({ changed: (all) => map?.showPins(all), go: (pin) => { if (phone.matches) closePanel(); map?.goTo(pin, 15); pinCard(pin); } });
 
@@ -115,9 +134,12 @@ function openPanel(name: PanelName, focus = true) {
     showing = name;
     for (const key of Object.keys(TITLE)) $(`${key}-panel`).hidden = key !== name;
     $('panel-title').textContent = TITLE[name];
+    $('panel-header').querySelector('.scene')?.remove();
+    $('panel-header').prepend(scene(name));
     $('sheet').scrollTop = 0;
   }
   panel.hidden = false;
+  greeted();
   if (name === 'plan' && hidden) setHidden(false);
   if (name === 'guide' && map && map.zoom >= 4) guide.show(regionOf(states, map.center.lon, map.center.lat));
   settlePanel();
@@ -141,6 +163,7 @@ for (const b of document.querySelectorAll<HTMLElement>('[data-panel]'))
 $('panel-close').addEventListener('click', closePanel);
 /** Just the map: put the route and every panel away, without moving. */
 $('home').addEventListener('click', () => {
+  greeted();
   closePanel();
   map?.closeCard();
   if (trip.start && !hidden) hideRoute(); else toast('This is just the map. Search to go somewhere, or drag to look around.');
@@ -202,6 +225,7 @@ const GOOD_STARTS: Record<api.Mode, api.Place[]> = {
 };
 
 function welcome() {
+  $<HTMLDetailsElement>('ask').open = true;
   drawTrip();
   showWelcome(results, trip.mode, GOOD_STARTS[trip.mode], actions);
 }
@@ -224,6 +248,7 @@ async function find(fit = true) {
   try {
     const answer = await api.plan(asked(), mine.signal);
     if (mine.signal.aborted) return;
+    if (!plan) $<HTMLDetailsElement>('ask').open = false;  // the answer matters more than the question now
     plan = answer;
     render(fit && map?.moved === moved);  // don't pull the map back from someone who has gone to look elsewhere
     // On a phone the form fills the sheet, so bring the answer up into view.
@@ -231,6 +256,7 @@ async function find(fit = true) {
   } catch (error) {
     if (mine.signal.aborted) return;
     plan = null;
+    $<HTMLDetailsElement>('ask').open = true;
     map?.showTrip(trip, null, { hidden });
     drawBar();
     showProblem(results, error instanceof api.Problem ? error : new api.Problem('server', 'Something went wrong while planning that route.'), actions);
@@ -313,6 +339,7 @@ function drawTrip() {
   const text = `${slider.value} ${slider.value === '1' ? 'mile' : 'miles'}`;
   $('miles-out').textContent = text;
   slider.setAttribute('aria-valuetext', text);
+  $('ask-text').textContent = trip.start ? `${text} from ${startName()}` : 'Your walk';
   slider.style.setProperty('--fill', `${((trip.miles - 1) / 9) * 100}%`);
   $<HTMLInputElement>('avoid-bare').checked = trip.avoidBare;
 
@@ -378,6 +405,7 @@ async function loadParking(p: api.Point) {
 const searchBox = $<HTMLInputElement>('find');
 placeSearch(searchBox, $('find-matches'), { pick: (p) => {
   $('find-clear').hidden = false;
+  greeted();
   map?.goTo(p, p.kind === 'town' || /national (park|forest|grassland)|wilderness/i.test(p.name ?? '') ? 11 : 14);
   placeCard(p);
 }, guide: { find: (text) => (book ? findSpecies(book, text) : []), pick: (s) => {
@@ -396,12 +424,12 @@ function setLayer(key: LayerKey, on: boolean, quiet = false) {
   applyView();
   if (quiet) return;
   const needs: Partial<Record<LayerKey, number>> = { parking: 13, food: 14, restrooms: 13, mushrooms: 9, berries: 9 };
-  if (on && map && map.zoom < (needs[key] ?? 0)) toast(`Zoom in to see ${LAYERS[key][1].toLowerCase()}.`);
+  if (on && map && map.zoom < (needs[key] ?? 0)) toast(`Zoom in to see ${LAYERS[key].toLowerCase()}.`);
 }
 function drawChips() {
   const focused = (document.activeElement as HTMLElement | null)?.dataset.chip;
   $('chips').replaceChildren(...(Object.keys(LAYERS) as LayerKey[]).filter((k) => k !== 'trails').map((key) =>
-    el('button', { type: 'button', 'data-chip': key, 'aria-pressed': String(view.on[key]), click: () => setLayer(key, !view.on[key]) }, icon(LAYERS[key][0]), LAYERS[key][1])));
+    el('button', { type: 'button', 'data-chip': key, 'aria-pressed': String(view.on[key]), click: () => setLayer(key, !view.on[key]) }, art(LAYER_ART[key]), LAYERS[key])));
   if (focused) document.querySelector<HTMLElement>(`[data-chip=${focused}]`)?.focus();
 }
 function drawLayers() {
@@ -415,11 +443,11 @@ function drawLayers() {
     map?.look({ ...view, on: { ...view.on } });
   } });
   strength.style.setProperty('--fill', `${((view.strength - 0.2) / 0.8) * 100}%`);
-  const key = (ground: 'mushrooms' | 'berries', best: string, fair: string) => view.on[ground] && el('li', { class: `${ground} ${view.fill}` }, el('b', {}, LAYERS[ground][1]),
+  const key = (ground: 'mushrooms' | 'berries', best: string, fair: string) => view.on[ground] && el('li', { class: `${ground} ${view.fill}` }, el('b', {}, LAYERS[ground]),
     el('span', {}, el('i'), best), !view.bestOnly && el('span', { class: 'fair' }, el('i'), fair));
   const row = (name: string, ...items: HTMLElement[]) => el('fieldset', {}, el('legend', {}, name), el('div', { class: 'pair' }, ...items));
   $('layers').replaceChildren(
-    el('h3', {}, 'On the map'), el('div', { class: 'layer-list' }, ...(Object.keys(LAYERS) as LayerKey[]).map((k) => check(`layer-${k}`, LAYERS[k][1], view.on[k], (v) => setLayer(k, v)))),
+    el('h3', {}, 'On the map'), el('div', { class: 'layer-list' }, ...(Object.keys(LAYERS) as LayerKey[]).map((k) => check(`layer-${k}`, LAYERS[k], view.on[k], (v) => setLayer(k, v)))),
     el('h3', {}, 'Highlighting'),
     row('Style', pick('fill', 'shade', 'Shaded', view.fill === 'shade', () => { view.fill = 'shade'; applyView(); }), pick('fill', 'hatch', 'Hatched', view.fill === 'hatch', () => { view.fill = 'hatch'; applyView(); })),
     el('label', { class: 'strength' }, 'Strength', strength),
@@ -497,6 +525,7 @@ function addPoint(role: 'through' | 'avoid' | 'end', p: api.Point) {
   const { lat, lon } = p;
   map?.closeCard();
   openPanel('plan', false);
+  $<HTMLDetailsElement>('ask').open = true;
   $<HTMLDetailsElement>('shape').open = true;
   changeTrip(() => { if (role === 'end') trip.end = { lat, lon }; else trip[role].push({ lat, lon }); });
 }
