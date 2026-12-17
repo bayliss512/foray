@@ -5,3 +5,4 @@ Dockerfile text eol=lf
 *.bin binary
 *.pmtiles binary
 *.pbf binary
+*.webp binary

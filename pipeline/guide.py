@@ -1,7 +1,7 @@
 """Build data/guide.json: which species in species.py are found in each US region, and when.
 
 Regions and seasons come from research-grade sightings on iNaturalist, so nothing about range rests on
-anyone's memory. Takes about 15 minutes, because it keeps to iNaturalist's limit of one request a second.
+anyone's memory. Photos come from photos.py, which runs first. Takes about 15 minutes, because it keeps to iNaturalist's limit of one request a second.
 """
 import json
 import os
@@ -13,6 +13,7 @@ from species import BERRIES, MUSHROOMS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "data", "guide.json")
+PHOTOS = os.path.join(HERE, "..", "data", "photos", "credits.json")
 CACHE = os.path.join(HERE, "cache", "sightings.json")
 API = "https://api.inaturalist.org/v1"
 
@@ -79,9 +80,10 @@ def main():
     ids = state_ids(cache, {c: n for c, n in states.items() if c in wanted})
     assert wanted == set(ids), wanted ^ set(ids)
 
+    photos = json.load(open(PHOTOS, encoding="utf8"))
     species = []
     for group, entries in (("mushrooms", MUSHROOMS), ("berries", BERRIES)):
-        for ident, name, latin, figure, use, habitat, look, confused, *rest in entries:
+        for ident, name, latin, use, habitat, look, confused, *rest in entries:
             taxa = []
             for wantedname in latin:
                 match = [t for t in ask(cache, "taxa", q=wantedname, per_page=10, is_active="true") if t["name"] == wantedname]
@@ -99,7 +101,7 @@ def main():
                     found[region] = dict(seen=sum(counts), months=[m + 1 for m, n in enumerate(counts) if n >= IN_SEASON * max(counts)])
             print(f"{name}: {', '.join(f'{r} {v['seen']}' for r, v in found.items()) or 'NOWHERE'}" + (f"  (unknown: {missing})" if missing else ""), flush=True)
             species.append(dict(id=ident, group=group, name=name, latin=", ".join(t["name"] for t in taxa[:3]) + (" and others" if len(taxa) > 3 else ""),
-                                figure=figure, use=use, habitat=habitat, look=look, confused=confused, introduced=bool(rest and rest[0]),
+                                use=use, habitat=habitat, look=look, confused=confused, introduced=bool(rest and rest[0]), photo=photos[ident],
                                 photos=f"https://www.inaturalist.org/taxa/{taxa[0]['id']}", regions=found))
             slim(cache)
             json.dump(cache, open(CACHE, "w"))

@@ -77,7 +77,6 @@ def test_splitting_a_polygon_changes_no_answers():
 
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data")
-FIGURES = os.path.join(DATA, "..", "src", "Foray.Web", "client", "src", "figures.ts")
 
 
 def load(name):
@@ -90,10 +89,11 @@ def test_every_state_belongs_to_one_guide_region():
     assert set(states) == {f["properties"]["code"] for f in load("us.json")["states"]["features"]}
 
 
-def test_every_guide_entry_can_be_drawn_and_warns_about_lookalikes():
-    drawn = open(FIGURES, encoding="utf8").read()
+def test_every_guide_entry_has_a_credited_photo_and_warns_about_lookalikes():
     for s in load("guide.json")["species"]:
-        assert f"  {s['figure']}: '" in drawn or f"  '{s['figure']}': '" in drawn, s["name"]
+        for size in ("", "-small"):
+            assert os.path.getsize(os.path.join(DATA, "photos", f"{s['id']}{size}.webp")) > 1000, s["name"]
+        assert s["photo"]["by"] and s["photo"]["source"].startswith("https://www.inaturalist.org/observations/")
         assert s["confused"] and s["habitat"] and s["look"], s["name"]
         assert s["use"] in ("eaten", "caution", "inedible", "poisonous", "deadly"), s["name"]
         assert s["regions"] and all(r["months"] and set(r["months"]) <= set(range(1, 13)) for r in s["regions"].values()), s["name"]

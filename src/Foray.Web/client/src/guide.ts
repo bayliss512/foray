@@ -1,6 +1,5 @@
 import type { Geography, Guide, Region, Species } from './api';
 import { el } from './dom';
-import { figure } from './figures';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const USE: Record<Species['use'], string> = { eaten: 'Often eaten', caution: 'Eaten with care', inedible: 'Not eaten', poisonous: 'Poisonous', deadly: 'Can be deadly' };
@@ -86,22 +85,29 @@ export class GuidePanel {
     const { seen, months } = s.regions[this.region], current = months.includes(this.month);
     const strip = el('span', { class: 'year', role: 'img', 'aria-label': `In season: ${spans(months)}` },
       ...MONTHS.map((m, i) => el('i', { class: `${months.includes(i + 1) ? 'on' : ''}${i + 1 === this.month ? ' now' : ''}`, title: m }, m[0])));
+    // The large photo is fetched only when its entry opens. Browsers load even "lazy" images inside closed entries.
+    const photo = el('img', { alt: `${s.photo.shows}, one example`, width: String(s.photo.width), height: String(s.photo.height), decoding: 'async' });
     const details = el('details', { ...(this.open === s.id && { open: '' }), toggle: () => {
       if (!details.open) { if (this.open === s.id) this.open = ''; return; }
       this.open = s.id;
+      photo.src = `/map/photos/${s.id}.webp`;
       for (const other of this.into.querySelectorAll('details[open]')) if (other !== details) (other as HTMLDetailsElement).open = false;
     } },
       el('summary', {},
-        figure(s.figure, s.use),
+        el('img', { class: `thumb ${s.use}`, src: `/map/photos/${s.id}-small.webp`, alt: '', width: '58', height: '58', loading: 'lazy', decoding: 'async' }),
         el('span', { class: 'what' }, el('strong', {}, s.name), el('em', {}, s.latin), strip),
         el('span', { class: `use ${s.use}` }, USE[s.use])),
+      el('figure', {},
+        photo,
+        el('figcaption', {}, el('em', {}, s.photo.shows), '. One example: color and shape vary with age and weather. ',
+          el('a', { href: s.photo.source, target: '_blank', rel: 'noopener noreferrer' }, `Photo: ${s.photo.by}`), ', public domain.')),
       el('dl', {},
         el('dt', {}, 'When'), el('dd', {}, `${spans(months)}${current ? ', so now' : ''}`),
         el('dt', {}, 'Where'), el('dd', {}, s.habitat),
         el('dt', {}, 'Look for'), el('dd', {}, s.look),
         el('dt', {}, 'Confused with'), el('dd', {}, s.confused),
         el('dt', {}, 'Origin'), el('dd', {}, s.introduced ? 'Introduced, not native' : 'Native'),
-        el('dt', {}, 'Sightings'), el('dd', {}, `${seen.toLocaleString()} in this region. `, el('a', { href: s.photos, target: '_blank', rel: 'noopener noreferrer' }, 'Photos on iNaturalist'))));
+        el('dt', {}, 'Sightings'), el('dd', {}, `${seen.toLocaleString()} in this region. `, el('a', { href: s.photos, target: '_blank', rel: 'noopener noreferrer' }, 'More photos on iNaturalist'))));
     return el('li', {}, details);
   }
 }

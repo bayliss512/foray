@@ -95,7 +95,7 @@ app.UseStaticFiles(new StaticFileOptions
 {
     FileProvider = new PhysicalFileProvider(data),
     RequestPath = "/map",
-    ContentTypeProvider = new FileExtensionContentTypeProvider(new Dictionary<string, string> { [".pmtiles"] = "application/vnd.pmtiles" }),
+    ContentTypeProvider = new FileExtensionContentTypeProvider(new Dictionary<string, string> { [".pmtiles"] = "application/vnd.pmtiles", [".webp"] = "image/webp" }),
     OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "public, max-age=86400",
 });
 

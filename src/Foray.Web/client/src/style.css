@@ -215,9 +215,11 @@ main { position: fixed; inset: 0; }
 .species summary { align-items: center; gap: .8rem; padding: .55rem 0; }
 .species summary::after { display: none; }
 .species summary:hover { background: var(--sunk); }
-.figure { width: 54px; height: 54px; stroke-width: 1.2; }
-.figure .tone { fill: var(--sunk); }
-.figure .tone { fill: color-mix(in srgb, var(--ink) 11%, var(--paper)); }
+.thumb { width: 58px; height: 58px; flex: none; object-fit: cover; background: var(--sunk); }
+.thumb.poisonous, .thumb.deadly { outline: 2px solid var(--bare); outline-offset: -2px; }
+.species figure { margin: .2rem 0 .7rem; }
+.species figure img { display: block; width: 100%; height: auto; background: var(--sunk); }
+.species figcaption { padding-top: .4rem; font-size: .82rem; color: var(--soft); }
 .what { display: grid; flex: 1; min-width: 0; }
 .what strong { line-height: 1.2; }
 .what em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .84rem; color: var(--soft); font-weight: 400; }
@@ -228,7 +230,6 @@ main { position: fixed; inset: 0; }
 .use { align-self: flex-start; width: 5.4rem; flex: none; font-size: .78rem; line-height: 1.2; font-weight: 600; text-align: right; color: var(--soft); }
 .use.poisonous, .use.deadly { color: var(--bare); }
 .use.caution { color: var(--mushrooms); }
-.figure.poisonous, .figure.deadly { color: var(--bare); }
 .species dl { display: grid; grid-template-columns: 6.6rem 1fr; padding-bottom: .9rem; font-size: .9rem; }
 .species dt, .species dd { padding: .35rem 0; border-top: 1px solid var(--line); }
 .species dt { color: var(--soft); }

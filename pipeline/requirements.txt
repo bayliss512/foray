@@ -5,3 +5,4 @@ pyproj==3.8.0
 pmtiles
 pytest
 mapbox-vector-tile==2.3.0
+pillow==13.0.0

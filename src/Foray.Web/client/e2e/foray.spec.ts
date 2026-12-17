@@ -166,6 +166,8 @@ test('saves pins for this browser, then to an account', async ({ page }, info) =
 });
 
 test('the guide follows the region and the season', async ({ page }, info) => {
+  const large: string[] = [];
+  page.on('request', (r) => { if (/\/map\/photos\/.*(?<!-small)\.webp$/.test(r.url())) large.push(r.url()); });
   await open(page);
   await tab(page, 'guide').click();
   const region = page.getByRole('combobox', { name: 'Region' });
@@ -178,6 +180,11 @@ test('the guide follows the region and the season', async ({ page }, info) => {
   await region.selectOption('northwest');
   await page.getByText('Chanterelles', { exact: true }).click();
   await expect(page.locator('.species details[open] dd').first()).toBeVisible();
+  const photo = page.getByRole('img', { name: /^Cantharellus .* one example/ });
+  await expect(photo).toBeVisible();
+  await expect.poll(() => photo.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(400);
+  expect(large).toHaveLength(1);  // the list itself only loads small photos
+  await expect(page.locator('.species details[open]').getByRole('link', { name: /^Photo: / })).toHaveAttribute('href', /inaturalist\.org\/observations\/\d+$/);
   await page.getByRole('button', { name: 'Berries' }).last().click();
   await expect(page.getByText('Salmonberry', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Mushrooms' }).last().click();

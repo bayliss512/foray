@@ -10,7 +10,7 @@ Built on [Overture Maps](https://overturemaps.org/) data. The map and guide cove
 
 | A route | The field guide | Phone |
 |---|---|---|
-| <img src="docs/screenshots/desktop-route.png" width="400" alt="A mushroom loop in Fontenelle Forest, with its summary beside the map"> | <img src="docs/screenshots/desktop-guide.png" width="400" alt="The field guide listing mushrooms of the Pacific Northwest, with the months each is found"> | <img src="docs/screenshots/phone-route.png" width="150" alt="The same route on a phone"> |
+| <img src="docs/screenshots/desktop-route.png" width="400" alt="A mushroom loop in Fontenelle Forest, with its summary beside the map"> | <img src="docs/screenshots/desktop-guide.png" width="400" alt="The field guide listing mushrooms of the Pacific Northwest, with a photo of each and the months it's found"> | <img src="docs/screenshots/phone-route.png" width="150" alt="The same route on a phone"> |
 
 ## Why I chose this
 
@@ -68,7 +68,7 @@ Claude named the four places used to check the scoring (Fontenelle Forest, Zorin
 
 Outside Omaha, the browser works out habitat as you pan, by the same rules, from land cover, water and public land tiles. The shading itself never has to be precomputed for the whole country.
 
-Overture themes used: transportation, base (land, land cover, land use, water, infrastructure), places, buildings and divisions. The map is built from Overture too, so no other map service is involved. The guide's months and regions come from research-grade [iNaturalist](https://www.inaturalist.org/) sightings.
+Overture themes used: transportation, base (land, land cover, land use, water, infrastructure), places, buildings and divisions. The map is built from Overture too, so no other map service is involved. The guide's months and regions come from research-grade [iNaturalist](https://www.inaturalist.org/) sightings, and so do its photos, all dedicated to the public domain by the people who took them.
 
 ## Does it work?
 
@@ -100,7 +100,7 @@ This shows the scoring behaves as intended. It doesn't prove anything grows ther
 - **Routes in one metro area, done properly,** instead of everywhere done roughly. A national walking network would need a routing server far bigger than my PC.
 - **Close-up detail outside Omaha streams from Overture's own tiles.** Overture offers them for looking at the data, not for production, and removes each release after about 60 days. Foray switches to the newest release by itself, and falls back to its own zoomed-out map if they're unreachable. A busier site should host its own.
 - **Accounts hold a username, a password and pins.** Not asking for an email means less to leak, but a lost password can't be reset.
-- **Cut:** turn-by-turn navigation, AI chat, live conditions, and photos in the guide (it links to iNaturalist instead).
+- **Cut:** turn-by-turn navigation, AI chat, and live conditions.
 
 ## Known limits
 
@@ -133,7 +133,7 @@ dotnet run -c Release --project tests/Foray.Bench     # the 1,800-request check
 cd pipeline && pip install -r requirements.txt
 python download.py && python usmap.py && python build.py && python tiles.py && python evaluate.py
 python usdetail.py                                    # national roads and public land; reads about 10 GB
-python guide.py                                       # the guide, checked against iNaturalist
+python photos.py && python guide.py                   # the guide, checked against iNaturalist
 python evaluate.py 41.2345,-96.1234                   # score your own spots; nothing is saved
 ```
 

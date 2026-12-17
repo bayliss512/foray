@@ -1,0 +1,401 @@
+{
+ "morel": {
+  "shows": "Morchella angusticeps",
+  "by": "Sigrid Jakob",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/111778379"
+ },
+ "false-morel": {
+  "shows": "Gyromitra esculenta",
+  "by": "Sara L Giles",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/161180064"
+ },
+ "chicken": {
+  "shows": "Laetiporus sulphureus",
+  "by": "Rob Norris",
+  "width": 720,
+  "height": 540,
+  "source": "https://www.inaturalist.org/observations/16219800"
+ },
+ "hen": {
+  "shows": "Grifola frondosa",
+  "by": "Bethany Teigen",
+  "width": 720,
+  "height": 676,
+  "source": "https://www.inaturalist.org/observations/61887392"
+ },
+ "dryad": {
+  "shows": "Cerioporus squamosus",
+  "by": "Alan Weakley",
+  "width": 720,
+  "height": 540,
+  "source": "https://www.inaturalist.org/observations/210511905"
+ },
+ "oyster": {
+  "shows": "Pleurotus ostreatus",
+  "by": "Anne Parsons",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/19182415"
+ },
+ "golden-oyster": {
+  "shows": "Pleurotus citrinopileatus",
+  "by": "forager423",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/40064756"
+ },
+ "chanterelle": {
+  "shows": "Cantharellus californicus",
+  "by": "Emily Langdon-Lassagne",
+  "width": 720,
+  "height": 540,
+  "source": "https://www.inaturalist.org/observations/202422162"
+ },
+ "trumpet": {
+  "shows": "Craterellus fallax",
+  "by": "Jason Webb",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/313646426"
+ },
+ "jack": {
+  "shows": "Omphalotus illudens",
+  "by": "Steve M",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/175853648"
+ },
+ "puffball": {
+  "shows": "Calvatia gigantea",
+  "by": "Mike D.",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/419067649"
+ },
+ "lion": {
+  "shows": "Hericium erinaceus",
+  "by": "Max Mirel",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/140510991"
+ },
+ "destroying-angel": {
+  "shows": "Amanita bisporigera",
+  "by": "cgmayers",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/88022511"
+ },
+ "death-cap": {
+  "shows": "Amanita phalloides",
+  "by": "Sigrid Jakob",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/63534337"
+ },
+ "fly-agaric": {
+  "shows": "Amanita muscaria",
+  "by": "Rai W. Cole",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/322628092"
+ },
+ "galerina": {
+  "shows": "Galerina marginata",
+  "by": "Nathan Cobbett",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/247811413"
+ },
+ "green-parasol": {
+  "shows": "Chlorophyllum molybdites",
+  "by": "Jesse Rorabaugh",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/7108630"
+ },
+ "honey": {
+  "shows": "Desarmillaria caespitosa",
+  "by": "natalie",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/101656611"
+ },
+ "shaggy-mane": {
+  "shows": "Coprinus comatus",
+  "by": "ahaislip",
+  "width": 720,
+  "height": 540,
+  "source": "https://www.inaturalist.org/observations/21389008"
+ },
+ "king-bolete": {
+  "shows": "Boletus edulis",
+  "by": "moorebuesing",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/187524159"
+ },
+ "birch-bolete": {
+  "shows": "Leccinum snellii",
+  "by": "Garrett Taylor",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/137104893"
+ },
+ "lobster": {
+  "shows": "Hypomyces lactifluorum",
+  "by": "Drew Meyer",
+  "width": 720,
+  "height": 540,
+  "source": "https://www.inaturalist.org/observations/191190267"
+ },
+ "matsutake": {
+  "shows": "Tricholoma magnivelare",
+  "by": "Biljana Katic",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/189114226"
+ },
+ "hedgehog": {
+  "shows": "Hydnum cuspidatum",
+  "by": "Garrett Taylor",
+  "width": 720,
+  "height": 542,
+  "source": "https://www.inaturalist.org/observations/146690201"
+ },
+ "turkey-tail": {
+  "shows": "Trametes versicolor",
+  "by": "common_snowball",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/36834943"
+ },
+ "wood-ear": {
+  "shows": "Auricularia americana",
+  "by": "Rod",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/119113234"
+ },
+ "indigo": {
+  "shows": "Lactarius indigo",
+  "by": "Ben Clary",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/51492660"
+ },
+ "cauliflower": {
+  "shows": "Sparassis spathulata",
+  "by": "Sigrid Jakob",
+  "width": 720,
+  "height": 638,
+  "source": "https://www.inaturalist.org/observations/174147936"
+ },
+ "old-man": {
+  "shows": "Strobilomyces strobilaceus",
+  "by": "Kathryn Hulick",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/95255362"
+ },
+ "candy-cap": {
+  "shows": "Lactarius rufulus",
+  "by": "Alex Heyman",
+  "width": 720,
+  "height": 540,
+  "source": "https://www.inaturalist.org/observations/146858911"
+ },
+ "hawks-wing": {
+  "shows": "Sarcodon imbricatus",
+  "by": "pynklynx",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/93821391"
+ },
+ "blewit": {
+  "shows": "Collybia nuda",
+  "by": "Sigrid Jakob",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/105074531"
+ },
+ "meadow": {
+  "shows": "Agaricus campestris",
+  "by": "Bethany Teigen",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/54039783"
+ },
+ "varnished": {
+  "shows": "Ganoderma tsugae",
+  "by": "Diego Blanco",
+  "width": 720,
+  "height": 480,
+  "source": "https://www.inaturalist.org/observations/79223344"
+ },
+ "desert-mane": {
+  "shows": "Podaxis pistillaris",
+  "by": "Dylan C Thomas",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/182808333"
+ },
+ "split-gill": {
+  "shows": "Schizophyllum commune",
+  "by": "Jesse Rorabaugh",
+  "width": 720,
+  "height": 516,
+  "source": "https://www.inaturalist.org/observations/4943429"
+ },
+ "angel-wings": {
+  "shows": "Pleurocybella porrigens",
+  "by": "Bryan Smith",
+  "width": 720,
+  "height": 540,
+  "source": "https://www.inaturalist.org/observations/185223305"
+ },
+ "sulfur-tuft": {
+  "shows": "Hypholoma fasciculare",
+  "by": "Chuck Wilson",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/258018718"
+ },
+ "blackberry": {
+  "shows": "Rubus allegheniensis",
+  "by": "cwarneke",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/179545373"
+ },
+ "black-raspberry": {
+  "shows": "Rubus occidentalis",
+  "by": "Nathan Rauh",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/124646466"
+ },
+ "red-raspberry": {
+  "shows": "Rubus idaeus strigosus",
+  "by": "Alan Weakley",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/7315449"
+ },
+ "mulberry": {
+  "shows": "Morus rubra",
+  "by": "Rod",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/119870540"
+ },
+ "strawberry": {
+  "shows": "Fragaria vesca americana",
+  "by": "Bruce Cook",
+  "width": 720,
+  "height": 540,
+  "source": "https://www.inaturalist.org/observations/84762208"
+ },
+ "serviceberry": {
+  "shows": "Amelanchier arborea",
+  "by": "Caleb Frazier",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/49868392"
+ },
+ "blueberry": {
+  "shows": "Vaccinium uliginosum",
+  "by": "Marcus Tamura",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/142054265"
+ },
+ "elderberry": {
+  "shows": "Sambucus canadensis",
+  "by": "Ray Hutchins",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/97655496"
+ },
+ "grape": {
+  "shows": "Vitis riparia",
+  "by": "bunnymom20",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/67837732"
+ },
+ "chokecherry": {
+  "shows": "Prunus virginiana",
+  "by": "Alex",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/57860663"
+ },
+ "plum": {
+  "shows": "Prunus americana",
+  "by": "Mcski",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/306984881"
+ },
+ "salmonberry": {
+  "shows": "Rubus spectabilis",
+  "by": "Tom Erler",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/219802583"
+ },
+ "thimbleberry": {
+  "shows": "Rubus parviflorus",
+  "by": "Nick",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/305301210"
+ },
+ "pawpaw": {
+  "shows": "Asimina triloba",
+  "by": "Hailey Majewski",
+  "width": 720,
+  "height": 542,
+  "source": "https://www.inaturalist.org/observations/236811414"
+ },
+ "buffaloberry": {
+  "shows": "Shepherdia argentea",
+  "by": "Kallum McDonald",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/175669186"
+ },
+ "pokeweed": {
+  "shows": "Phytolacca americana americana",
+  "by": "Jim Kingdon",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/7966658"
+ },
+ "moonseed": {
+  "shows": "Menispermum canadense",
+  "by": "Dave Behm",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/100518252"
+ },
+ "baneberry": {
+  "shows": "Actaea pachypoda",
+  "by": "Eric Bartkowski",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/251585892"
+ },
+ "akala": {
+  "shows": "Rubus hawaiensis",
+  "by": "marsyd",
+  "width": 720,
+  "height": 720,
+  "source": "https://www.inaturalist.org/observations/298587568"
+ }
+}
