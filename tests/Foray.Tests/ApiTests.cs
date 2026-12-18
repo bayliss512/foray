@@ -54,11 +54,39 @@ public class ApiTests(ForayApp app) : IClassFixture<ForayApp>
         Assert.True((await Post(new { lat, lon, miles, mode }, HttpStatusCode.BadRequest)).GetProperty("errors").TryGetProperty(field, out _));
 
     [Fact]
-    public async Task Outside_the_area_explains_and_suggests()
+    public async Task Plans_outside_the_prebuilt_area_from_overture_tiles()
     {
-        var problem = await Post(new { lat = 40.81, lon = -96.70, miles = 4, mode = "scenic" }, HttpStatusCode.UnprocessableEntity);
-        Assert.Equal("outside", problem.GetProperty("code").GetString());
-        Assert.Equal(3, problem.GetProperty("suggestions").GetArrayLength());
+        var plan = await Post(new { lat = 40.7560, lon = -96.7185, miles = 2, mode = "mushrooms" }, HttpStatusCode.OK);
+        var route = plan.GetProperty("routes")[0];
+        Assert.InRange(route.GetProperty("length").GetDouble(), 2 * 1609.344 * 0.9, 2 * 1609.344 * 1.1);
+        Assert.True(route.GetProperty("habitatLength").GetDouble() > 500);
+        Assert.Contains(route.GetProperty("spots").EnumerateArray(), s => s.GetProperty("title").GetString()!.Contains("Salt Creek"));
+        Assert.Contains("Wilderness Park", route.GetProperty("parks")[0].GetString());
+        Assert.Equal(0, plan.GetProperty("suggestions").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Parking_outside_the_prebuilt_area_comes_from_overture_tiles()
+    {
+        var response = await _http.PostAsJsonAsync("/api/parking", new { lat = 40.7560, lon = -96.7185 });
+        var lots = (await response.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().ToList();
+        Assert.NotEmpty(lots);
+        Assert.All(lots, l => Assert.InRange(l.GetProperty("distance").GetDouble(), 0, 1600));
+    }
+
+    [Fact]
+    public async Task Where_nothing_is_mapped_says_so()
+    {
+        // No saved tiles here, which looks like ground with no mapped paths.
+        var problem = await Post(new { lat = 47.6, lon = -122.3, miles = 2, mode = "scenic" }, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("no-path", problem.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task Points_too_far_apart_are_refused()
+    {
+        var problem = await Post(new { lat = 40.7560, lon = -96.7185, miles = 2, mode = "scenic", end = new { lat = 41.5, lon = -96.7 } }, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("too-far", problem.GetProperty("code").GetString());
     }
 
     [Fact]

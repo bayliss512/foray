@@ -5,7 +5,7 @@ import { FetchSource, PMTiles, Protocol } from 'pmtiles';
 
 /**
  * The map outside Omaha. Foray hosts its own zoomed-out map; from zoom 9 the detail streams from Overture's
- * ready-made tiles. Habitat is worked out here in the browser, by the same rules as pipeline/weights.json.
+ * ready-made tiles. Habitat is worked out here in the browser, by the same rules as data/weights.json.
  */
 
 type Box = [west: number, south: number, east: number, north: number];
@@ -18,11 +18,16 @@ let home: Box = [0, 0, 0, 0], address = '';
 const finds = new Map<string, Find[]>();
 let onFinds = () => {}, onTrouble = () => {};
 
-/** Foray's own tiles of public land, used where Overture's leave out what the land is. They stop at zoom 8 and are enlarged. */
-const lands = new PMTiles('/map/us-detail.pmtiles'), LANDS_ZOOM = 8, FULL_LAND_ZOOM = 13;
+/** Foray's own tiles of public land, used where Overture's leave out what the land is. Zooms 8 to 11; zoom 11 is enlarged. */
+const lands = new PMTiles('/map/us-lands.pmtiles'), LANDS_ZOOMS = [8, 11], FULL_LAND_ZOOM = 13;
+/** Overture's base tiles stop at zoom 13. Closer habitat tiles draw a part of one, enlarged. */
+const BASE_ZOOM = 13;
 
 const TILE = 512;
-export const HABITAT_ZOOMS = [10, 13] as const;
+/** Habitat is drawn from zoom 10, and closer than Overture's land data goes, so edges stay crisp when zoomed in. */
+export const HABITAT_ZOOMS = [10, 15] as const;
+/** Markers for the best spots are worked out at these zooms only; closer ones would only repeat them. */
+export const FIND_ZOOMS = [10, 13] as const;
 
 export function startNational(options: { tiles: string; home: Box; onFinds(): void; onTrouble(): void }) {
   ({ home, tiles: address, onFinds, onTrouble } = options);
@@ -98,13 +103,16 @@ function trace(g: OffscreenCanvasRenderingContext2D, feature: VectorTileFeature,
 }
 
 async function habitat(mode: Ground, z: number, x: number, y: number, options: URLSearchParams): Promise<ArrayBuffer> {
-  const times = 2 ** (z - LANDS_ZOOM), across = Math.floor(x / times), down = Math.floor(y / times);
-  const [data, coarse] = await Promise.all([tile('base', z, x, y), z < FULL_LAND_ZOOM && !atHome(z, x, y) ? lands.getZxy(LANDS_ZOOM, across, down) : undefined]);
+  // Where the base tile and the land tile sit relative to this one: the same tile, or a part of a larger one.
+  const bz = Math.min(z, BASE_ZOOM), btimes = 2 ** (z - bz), bx = Math.floor(x / btimes), by = Math.floor(y / btimes);
+  const lz = Math.min(Math.max(z, LANDS_ZOOMS[0]), LANDS_ZOOMS[1]), times = 2 ** (z - lz), across = Math.floor(x / times), down = Math.floor(y / times);
+  const inBase: Within = { times: btimes, x: x - bx * btimes, y: y - by * btimes };
+  const [data, coarse] = await Promise.all([tile('base', bz, bx, by), z < FULL_LAND_ZOOM && !atHome(z, x, y) ? lands.getZxy(lz, across, down) : undefined]);
   const out = canvas(), key = `${mode}/${z}/${x}/${y}`;
   if (data) {
     const layers = new VectorTile(new PbfReader(new Uint8Array(data))).layers;
     const owned = z >= FULL_LAND_ZOOM ? layers.land_use : coarse && new VectorTile(new PbfReader(new Uint8Array(coarse.data))).layers.lands;
-    const at: Within = z >= FULL_LAND_ZOOM ? WHOLE : { times, x: x - across * times, y: y - down * times };
+    const at: Within = z >= FULL_LAND_ZOOM ? inBase : { times, x: x - across * times, y: y - down * times };
     const latitude = Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / 2 ** z)));
     const meters = (40_075_016 * Math.cos(latitude)) / 2 ** z / TILE;
     /** Fill everything that passes, grown outward by some distance on the ground. */
@@ -117,7 +125,7 @@ async function habitat(mode: Ground, z: number, x: number, y: number, options: U
           const f = layer!.feature(i);
           if (f.type === 1 || !test(f.properties)) continue;
           g.beginPath();
-          trace(g, f, name === 'land_use' ? at : WHOLE);
+          trace(g, f, name === 'land_use' ? at : inBase);
           if (f.type === 3) g.fill('evenodd');
           if (grow) g.stroke();
         }
@@ -142,7 +150,7 @@ async function habitat(mode: Ground, z: number, x: number, y: number, options: U
     cut(best, 'destination-in', strong);
 
     // Away from water, woods are only fair for mushrooms. For berries, any wooded edge is worth marking.
-    finds.set(key, marks(mode === 'mushrooms' ? best : ground, mode === 'mushrooms' ? ground : null, mode, z, x, y, owned, at));
+    if (z <= FIND_ZOOMS[1]) finds.set(key, marks(mode === 'mushrooms' ? best : ground, mode === 'mushrooms' ? ground : null, mode, z, x, y, owned, at));
     const color = `#${options.get('color')}`, hatched = options.get('fill') === 'hatch';
     if (options.get('best') !== '1') { tint(ground, color, hatched); out.globalAlpha = 0.45; out.drawImage(ground.canvas, 0, 0); out.globalAlpha = 1; }
     tint(best, color, hatched);

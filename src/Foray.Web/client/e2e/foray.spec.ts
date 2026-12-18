@@ -72,7 +72,7 @@ test('opens near a visitor, wherever they are in the country', async ({ page }, 
   await tab(page, 'guide').click();
   await expect(page.getByRole('combobox', { name: 'Region' })).toHaveValue('northwest');
   await tab(page, 'plan').click();
-  await expect(page.locator('#results')).toContainText('only ready in eastern Nebraska');
+  await expect(page.locator('#results')).toContainText('Choose where to start');
 });
 
 for (const [where, at] of [['unknown', null], ['abroad', { lat: 51.5, lon: -0.1 }]] as const)
@@ -206,7 +206,8 @@ test('the map can be explored without the route tools', async ({ page }, info) =
   const { x, y } = await clear(page);
   await page.mouse.click(x, y, { button: 'right' });
   await expect(page.getByRole('menuitem', { name: 'Save a pin' })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: /route|start/i })).toHaveCount(0);
+  // Routes work everywhere now, so the start can move here, but nothing moves until asked.
+  await expect(page.getByRole('menuitem', { name: 'Move the start here' })).toBeVisible();
   await page.keyboard.press('Escape');
   if (info.project.name === 'desktop') {
     const before = await place();
@@ -368,13 +369,13 @@ test('layers switch on and off and are remembered', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Berries' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('searches the whole country, and says where routes stop', async ({ page }) => {
+test('searches the whole country, and offers a start anywhere', async ({ page }) => {
   await open(page);
   const box = page.getByRole('combobox', { name: 'Search the map' });
   await box.fill('asheville');
   await expect(page.getByRole('option').first()).toContainText('Asheville, NC');
   await box.press('Enter');
-  await expect(page.locator('.card')).toContainText("Routes don't reach here yet");
+  await expect(page.locator('.card').getByRole('button', { name: 'Start here' })).toBeVisible();
   await page.locator('.card').getByRole('button', { name: 'What grows here' }).click();
   await expect(page.getByRole('combobox', { name: 'Region' })).toHaveValue('southeast');
 });
@@ -445,11 +446,17 @@ test('admits when there is nothing to forage', async ({ page }) => {
   await expect(page.locator('.suggestions button')).toHaveCount(3);
 });
 
-test('explains a link to somewhere routes do not reach', async ({ page }) => {
-  await open(page, '/?at=40.81,-96.70&mi=4&find=scenic');
-  await expect(heading(page)).toHaveText("Routes don't reach there yet");
-  await page.locator('.suggestions button').first().click();
-  await expect(heading(page)).toHaveText(/scenic loop/);
+test('plans a walk outside the prebuilt area, from Overture tiles', async ({ page }) => {
+  // The test server reads saved tiles around Wilderness Park in Lincoln, Nebraska.
+  await open(page, '/?at=40.7560,-96.7185&mi=2&find=mushrooms');
+  await expect(heading(page)).toHaveText(/mi mushroom /);
+  await expect(page.locator('#results')).toContainText('Salt Creek');
+  await expect(page.locator('#results')).toContainText('Wilderness Park');
+});
+
+test('says so when nothing is mapped near a start', async ({ page }) => {
+  await open(page, '/?at=47.6,-122.3&mi=2&find=scenic');
+  await expect(heading(page)).toHaveText('No way to walk from there');
 });
 
 test('recovers when the server is unreachable', async ({ page }) => {
@@ -469,8 +476,8 @@ test('keeps working when the national map detail is unreachable', async ({ page 
   await expect(page.locator('#toast')).toContainText("isn't loading right now");
   await page.keyboard.press('Escape');
   await tab(page, 'plan').click();
-  await page.getByRole('button', { name: 'Zorinsky Lake Park' }).click();
-  await expect(heading(page)).toHaveText(/mushroom/);
+  await expect(page.locator('#results')).toContainText('Choose where to start');
+  await openRoute(page);  // routes don't need Overture's tiles inside the prebuilt area
 });
 
 test('handles location being turned off', async ({ page, context }) => {

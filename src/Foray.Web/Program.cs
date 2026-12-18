@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Foray.Core;
+using Foray.Core.Anywhere;
 using Foray.Web;
 using Foray.Web.Accounts;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -25,6 +26,11 @@ byte[] guide = File.ReadAllBytes(Path.Combine(data, "guide.json"));
 builder.AddAccounts();
 builder.Services.AddSingleton(national).AddSingleton(new ParkingFinder(graph, places));
 builder.Services.AddHttpClient();
+// Walks outside the prebuilt area are planned on networks built from Overture's tiles. Overture refuses requests that don't name their client.
+builder.Services.AddHttpClient("overture", c => { c.Timeout = TimeSpan.FromSeconds(30); c.DefaultRequestHeaders.UserAgent.ParseAdd("map-tiles/1.0"); });
+builder.Services.AddSingleton(Weights.Load(Path.Combine(data, "weights.json"))).AddSingleton<Areas>();
+if (builder.Configuration["TileFixtures"] is { Length: > 0 } saved) builder.Services.AddSingleton<ITiles>(new SavedTiles(Path.GetFullPath(saved, builder.Environment.ContentRootPath)));
+else builder.Services.AddSingleton<ITiles, OvertureTiles>();
 builder.Services.AddSingleton<TileRelease>().AddHostedService(s => s.GetRequiredService<TileRelease>());
 builder.Services.AddSingleton(graph).AddSingleton(places).AddSingleton(meta);
 builder.Services.AddSingleton(new LoopFinder(graph)).AddSingleton<Describer>().AddSingleton<Planner>();
@@ -108,8 +114,12 @@ app.MapGet("/api/search", (string? q, bool? local, Planner planner) => planner.S
 app.MapGet("/api/here", (HttpContext http) => { http.Response.Headers.CacheControl = "no-store"; return new { at = Visitor.Near(http.Request.Headers) }; });
 
 // Where to park near a point. A POST for the same reason as GPX below.
-app.MapPost("/api/parking", (GeoPoint at, ParkingFinder parking) =>
-    double.IsFinite(at.Lat) && double.IsFinite(at.Lon) ? Results.Ok(parking.Near(at)) : Results.BadRequest());
+app.MapPost("/api/parking", async (GeoPoint at, ParkingFinder parking, Planner planner, CancellationToken cancel) =>
+{
+    if (!double.IsFinite(at.Lat) || !double.IsFinite(at.Lon) || at.Lat is < -85 or > 85 || at.Lon is < -180 or > 180) return Results.BadRequest();
+    try { return Results.Ok(await planner.Parking(at, parking, cancel)); }
+    catch (HttpRequestException) { return Results.Ok(Array.Empty<StartOption>()); }
+}).RequireRateLimiting("loops");
 
 app.MapPost("/api/loops", async (LoopRequest request, Planner planner, CancellationToken cancel) =>
 {

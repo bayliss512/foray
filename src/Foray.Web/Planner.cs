@@ -1,4 +1,5 @@
 using Foray.Core;
+using Foray.Core.Anywhere;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace Foray.Web;
@@ -21,7 +22,7 @@ public sealed class CannotPlan(string code, string message, IReadOnlyList<PlaceE
     public IReadOnlyList<PlaceEntry> Suggestions => suggestions;
 }
 
-public sealed class Planner(Graph graph, Places places, Meta meta, LoopFinder finder, Describer describer, National national, IMemoryCache cache)
+public sealed class Planner(Graph graph, Places places, Meta meta, LoopFinder finder, Describer describer, National national, Areas areas, IMemoryCache cache)
 {
     public const double MinMiles = 1, MaxMiles = 10, MetersPerMile = 1609.344;
     public const int MostPoints = 5;
@@ -46,17 +47,52 @@ public sealed class Planner(Graph graph, Places places, Meta meta, LoopFinder fi
         return errors;
     }
 
+    /// <summary>A walkable network, and the tools that work on it.</summary>
+    private sealed record Network(Graph Graph, LoopFinder Finder, Describer Describer, bool Home, AreaKey? Key);
+
+    /// <summary>
+    /// The prebuilt network where it has a path near every point, which comes from the full data; otherwise one
+    /// built from Overture's tiles around the start.
+    /// </summary>
+    private async Task<Network> NetworkFor(GeoPoint start, double meters, GeoPoint[] others, CancellationToken cancel)
+    {
+        bool InHome(GeoPoint p) => p.Lon > meta.Bounds[0] && p.Lat > meta.Bounds[1] && p.Lon < meta.Bounds[2] && p.Lat < meta.Bounds[3]
+            && graph.Nearest(p, SnapReach) is not null;
+        if (others.Prepend(start).All(InHome)) return new Network(graph, finder, describer, true, null);
+        var key = Areas.KeyFor(start, meters, others);
+        if (key.Radius > Areas.MostTiles)
+            throw new CannotPlan("too-far", "Those points are too far apart for one walk. Keep them within a few miles of the start.", []);
+        Area? area;
+        try { area = await areas.For(key, cancel); }
+        catch (Exception e) when (e is HttpRequestException or TimeoutException || e is TaskCanceledException && !cancel.IsCancellationRequested)
+        {
+            throw new CannotPlan("unavailable", "Couldn't load the map data for that area just now. Try again in a minute.", []);
+        }
+        if (area is null) throw new CannotPlan("no-path", "There's no mapped public path or quiet street near that spot.", []);
+        return new Network(area.Graph, area.Finder, area.Describer, false, area.Key);
+    }
+
+    /// <summary>Where to park near a point, from whichever network covers it. Sized for a typical walk, so the walk that follows can reuse it.</summary>
+    public async Task<List<StartOption>> Parking(GeoPoint at, ParkingFinder home, CancellationToken cancel)
+    {
+        bool inHome = at.Lon > meta.Bounds[0] && at.Lat > meta.Bounds[1] && at.Lon < meta.Bounds[2] && at.Lat < meta.Bounds[3]
+            && graph.Nearest(at, SnapReach) is not null;
+        if (inHome) return home.Near(at);
+        var area = await areas.For(Areas.KeyFor(at, 3 * MetersPerMile, []), cancel);
+        return area?.Parking.Near(at) ?? [];
+    }
+
     public async Task<LoopResponse> Plan(LoopRequest request, Mode mode, CancellationToken cancel)
     {
         var start = new GeoPoint(request.Lat, request.Lon);
-        var b = meta.Bounds;
-        if (request.Lon < b[0] || request.Lat < b[1] || request.Lon > b[2] || request.Lat > b[3])
-            throw new CannotPlan("outside", $"Route planning only covers {meta.Area} so far. The map and guide work across the US.", Suggest(start, mode));
-        if (graph.Nearest(start, SnapReach) is not { } snap)
-            throw new CannotPlan("no-path", "There's no mapped public path or quiet street within a quarter mile of that spot.", Suggest(start, mode));
-
         double miles = Math.Round(request.Miles * 4) / 4;
-        int Near(GeoPoint p, string what) => graph.Nearest(p, SnapReach)?.Node
+        GeoPoint[] others = [.. request.Through ?? [], .. request.End is { } last ? [last] : Array.Empty<GeoPoint>(), .. request.Avoid ?? []];
+        var net = await NetworkFor(start, miles * MetersPerMile, others, cancel);
+        var walk = net.Graph;
+        if (walk.Nearest(start, SnapReach) is not { } snap)
+            throw new CannotPlan("no-path", "There's no mapped public path or quiet street within a quarter mile of that spot.", net.Home ? Suggest(start, mode) : []);
+
+        int Near(GeoPoint p, string what) => walk.Nearest(p, SnapReach)?.Node
             ?? throw new CannotPlan("no-path", $"There's no mapped public path or quiet street within a quarter mile of {what}. Move it or remove it.", []);
         int[] through = [.. (request.Through ?? []).Select((p, i) => Near(p, $"stop {i + 1}"))];
         int? end = request.End is { } e ? Near(e, "the end point") : null;
@@ -64,18 +100,18 @@ public sealed class Planner(Graph graph, Places places, Meta meta, LoopFinder fi
         var avoid = request.Avoid ?? [];
         var wishes = new Wishes(through, end, [.. avoid.Select(a => (a, AvoidRadius))], request.AvoidBare);
         bool custom = through.Length > 0 || end is not null;
-        var key = (snap.Node, miles, mode, request.AvoidBare, end, string.Join(',', through), string.Join(',', avoid.Select(a => $"{a.Lat:F4}:{a.Lon:F4}")));
+        var key = (net.Key, snap.Node, miles, mode, request.AvoidBare, end, string.Join(',', through), string.Join(',', avoid.Select(a => $"{a.Lat:F4}:{a.Lon:F4}")));
         if (cache.TryGetValue(key, out LoopResponse? known)) return known!;
 
         await _slots.WaitAsync(cancel);
         FindResult found;
-        try { found = await Task.Run(() => finder.Find(snap.Node, miles * MetersPerMile, mode, wishes: wishes, cancel: cancel), cancel); }
+        try { found = await Task.Run(() => net.Finder.Find(snap.Node, miles * MetersPerMile, mode, wishes: wishes, cancel: cancel), cancel); }
         finally { _slots.Release(); }
         if (found.Routes.Count == 0)
             throw new CannotPlan("no-route", custom ? "Those points aren't connected by mapped paths or quiet streets. Try moving or removing one."
-                : "The paths connected to that spot aren't long enough for this distance. Try a shorter one or another start.", custom ? [] : Suggest(start, mode));
+                : "The paths connected to that spot aren't long enough for this distance. Try a shorter one or another start.", custom || !net.Home ? [] : Suggest(start, mode));
 
-        var routes = found.Routes.Select(r => describer.Describe(r, mode)).ToList();
+        var routes = found.Routes.Select(r => net.Describer.Describe(r, mode)).ToList();
         var suggestions = new List<PlaceEntry>();
         string? note = null;
         double asked = miles * MetersPerMile, got = routes[0].Length;
@@ -87,7 +123,7 @@ public sealed class Planner(Graph graph, Places places, Meta meta, LoopFinder fi
             note = routes[0].HabitatLength < 60
                 ? $"There's no promising {looking} on public land within range of this start."
                 : $"There's very little {looking} on public land within range of this start.";
-            if (!custom) suggestions.AddRange(Suggest(start, mode));
+            if (!custom && net.Home) suggestions.AddRange(Suggest(start, mode));
         }
         else if (routes[0].Shape == "out-and-back") note = "The paths here don't form a good loop of this length, so this route goes out and comes back the same way.";
 

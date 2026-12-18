@@ -145,11 +145,12 @@ function suggestions(places: Place[], title: string, actions: Actions, drawing: 
 /** Shown before there's a start, so the empty panel still offers a way in. */
 export function showWelcome(into: HTMLElement, mode: Mode, places: Place[], actions: Actions, near: boolean) {
   const what = { mushrooms: 'Good mushroom ground to begin from:', berries: 'Good berry ground to begin from:', scenic: 'Good views to begin from:' }[mode];
-  into.replaceChildren(suggestions(places, near ? what : 'Walks are only ready in eastern Nebraska so far. Try one there:', actions, mode === 'scenic' ? 'scenic' : 'forest'));
+  into.replaceChildren(near ? suggestions(places, what, actions, mode === 'scenic' ? 'scenic' : 'forest')
+    : el('p', { class: 'hint' }, 'Choose where to start: click the map, search for a park or trail, or use your location.'));
 }
 
 const TITLES: Record<string, string> = {
-  outside: "Routes don't reach there yet", 'no-path': 'No way to walk from there', 'no-route': 'No route for that', offline: "Can't connect", busy: 'Slow down a little',
+  'no-path': 'No way to walk from there', 'no-route': 'No route for that', 'too-far': 'Too far apart', unavailable: "Map data didn't load", offline: "Can't connect", busy: 'Slow down a little',
 };
 
 export function showProblem(into: HTMLElement, problem: Problem, actions: Actions) {
@@ -160,8 +161,9 @@ export function showProblem(into: HTMLElement, problem: Problem, actions: Action
       el('button', { type: 'button', click: () => actions.clear() }, 'Clear route'))));
 }
 
-export function showWaiting(into: HTMLElement) {
-  if (!into.querySelector('.result')) into.replaceChildren(el('p', { class: 'hint' }, 'Finding a route…'));
+export function showWaiting(into: HTMLElement, newArea = false) {
+  if (!into.querySelector('.result'))
+    into.replaceChildren(el('p', { class: 'hint' }, newArea ? 'Finding a route… The first one in a new area takes a few seconds while Foray reads its paths.' : 'Finding a route…'));
 }
 
 /** Where to leave a car. Residential streets are a guess, and say so. */

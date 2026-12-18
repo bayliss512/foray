@@ -3,7 +3,7 @@ import type { MapGeoJSONFeature, MapMouseEvent } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import type { Details, Meta, Pin, Plan, Point } from './api';
 import { icon, type IconName } from './icons';
-import { findsAt, HABITAT_ZOOMS } from './national';
+import { FIND_ZOOMS, findsAt, HABITAT_ZOOMS } from './national';
 import type { Trip } from './state';
 import { buildStyle, CLICKABLE, halo, MODE_COLOR, type Overlays, type View } from './style';
 
@@ -167,7 +167,7 @@ export class MapView {
 
   /** Markers for promising ground outside Omaha, found while its tiles were drawn. */
   showFinds() {
-    const z = Math.max(HABITAT_ZOOMS[0], Math.min(HABITAT_ZOOMS[1], Math.round(this.map.getZoom())));
+    const z = Math.max(FIND_ZOOMS[0], Math.min(FIND_ZOOMS[1], Math.round(this.map.getZoom())));
     const now = this.map.getZoom() < HABITAT_ZOOMS[0] ? [] : findsAt(z).map((f) => point(f, { kind: f.kind, name: f.name }));
     if (!now.length && !this.data.finds.features.length) return;
     this.data = { ...this.data, finds: together(now) };

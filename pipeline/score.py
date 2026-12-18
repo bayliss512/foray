@@ -6,7 +6,7 @@ import numpy as np
 
 from layers import DETAILED_COVER, ELIGIBLE, NATURAL_WATER, NEVER, Index, geoms, rows
 
-WEIGHTS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "weights.json")))
+WEIGHTS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "weights.json")))
 
 # Place categories worth a look on a walk. Galleries, stadiums and the like are destinations, not sights.
 SIGHT_PLACES = ("monument", "sculpture_statue", "sculpture_park", "botanical_garden", "street_art", "waterfall",

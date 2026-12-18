@@ -93,7 +93,7 @@ async function begin() {
   });
   map = new MapView($('map'), { ...view }, badges, meta.bounds, regions, trip.start ? { ...trip.start, zoom: 13 } : here, insets());
   map.insets = insets;
-  map.onMove = drawBar;
+  map.onMove = () => { drawBar(); rewelcome(); };
   map.onClick = clicked;
   map.onMenu = rightClicked;
   map.onSpot = (i) => { openPanel('plan'); actions.pickSpot(i); };
@@ -104,7 +104,7 @@ async function begin() {
   };
   map.onPin = pinCard;
   guide = new GuidePanel($('guide-panel'), species, { region: home ?? 'midwest', see: (r) => { if (phone.matches) closePanel(); seeRegion(r.id); } });
-  $('coverage').textContent = `The map and the guide cover the whole United States. Routes, parking suggestions and numbered spots cover ${meta.area}, with ${Math.round(meta.kilometers / 1.609).toLocaleString()} miles of walkable ways.`;
+  $('coverage').textContent = `The map, the guide and route planning cover the whole United States. In ${meta.area}, routes use Foray's own detailed network of ${Math.round(meta.kilometers / 1.609).toLocaleString()} miles of walkable ways. Anywhere else, Foray reads the paths from Overture's map tiles the first time someone plans a walk there, which takes a few seconds.`;
   $('map').dataset.ready = 'true';
   void pins.load();
   if (trip.start) { openPanel('plan', false); void find(true); void loadParking(trip.start); } else { welcome(); greet(); }
@@ -121,8 +121,8 @@ function greet() {
   if (localStorage.getItem('welcomed')) return;
   $('welcome-scene').replaceChildren(scene('welcome'));
   $('welcome-season').replaceChildren(seasonStrip(book, home, month, null, showSpecies) ?? '');
-  // Lead with what works where they are.
-  const ready = !!here && covered(here);
+  // Lead with a walk when we know roughly where they are.
+  const ready = !!here;
   document.querySelector('[data-welcome=plan]')!.classList.toggle('primary', ready);
   document.querySelector('[data-welcome=guide]')!.classList.toggle('primary', !ready);
   if (!home) document.querySelector('[data-welcome=guide]')!.textContent = 'Open the field guide';
@@ -147,7 +147,7 @@ function insets() {
   if (phone.matches) return { top: 130, right: 30, left: 30, bottom: Math.max(70, innerHeight - Math.min(open?.top ?? innerHeight, bar?.top ?? innerHeight)) + 20 };
   return { top: 90, right: 70, bottom: bar ? 90 : 40, left: Math.max(120, (open?.right ?? 72) + 45) };
 }
-/** Whether routes can be planned here. */
+/** Whether a point is in the area with Foray's own prebuilt network and its suggested parks. */
 const covered = (p: api.Point) => p.lon > meta.bounds[0] && p.lon < meta.bounds[2] && p.lat > meta.bounds[1] && p.lat < meta.bounds[3];
 
 // Panels: closed until something calls for one -----------------------------------------------------------
@@ -252,11 +252,20 @@ const GOOD_STARTS: Record<api.Mode, api.Place[]> = {
   scenic: [{ name: 'Glenn Cunningham Lake Park', kind: 'park', lat: 41.349881, lon: -96.05233 }, { name: 'Chalco Hills Recreation Area', kind: 'park', lat: 41.161785, lon: -96.159084 }, { name: 'Fontenelle Forest', kind: 'park', lat: 41.174054, lon: -95.895974 }],
 };
 
+/** Whether the welcome last offered the prebuilt area's good starts, which only make sense while the map is there. */
+let welcomedNear: boolean | undefined;
+
 function welcome() {
   $<HTMLDetailsElement>('ask').open = true;
   drawTrip();
-  showWelcome(results, trip.mode, GOOD_STARTS[trip.mode], actions, !!map && covered(map.center));
+  welcomedNear = !!map && covered(map.center);
+  showWelcome(results, trip.mode, GOOD_STARTS[trip.mode], actions, welcomedNear);
   if (trip.mode !== 'scenic') results.prepend(seasonStrip(book, home, month, trip.mode, showSpecies) ?? '');
+}
+
+/** After the map moves into or out of the prebuilt area, the open welcome swaps its suggestions for the hint, or back. */
+function rewelcome() {
+  if (showing === 'plan' && !panel.hidden && !trip.start && !plan && map && covered(map.center) !== welcomedNear) welcome();
 }
 
 function render(fit = true) {
@@ -273,7 +282,7 @@ async function find(fit = true) {
   pending?.abort();
   const mine = (pending = new AbortController()), moved = map?.moved;
   results.setAttribute('aria-busy', 'true');
-  showWaiting(results);
+  showWaiting(results, !covered(trip.start!));
   try {
     const answer = await api.plan(asked(), mine.signal);
     if (mine.signal.aborted) return;
@@ -304,11 +313,6 @@ function changeTrip(change: () => void, options: { delay?: number; fit?: boolean
 }
 
 function setStart(p: api.Point, label: string | null) {
-  if (!covered(p)) {
-    toast("Routes don't reach there yet. The map and guide work across the US.");
-    if (plan) render(false);  // puts a dragged marker back
-    return;
-  }
   picking(false);
   map?.closeCard();
   if (hidden) { trip = { ...newTrip(), mode: trip.mode, miles: trip.miles, avoidBare: trip.avoidBare }; plan = null; hidden = false; }  // a new route, not a change to the one put away
@@ -495,12 +499,12 @@ addEventListener('pointerdown', (e) => { if (!$('layers').hidden && !(e.target a
 
 /** What can be done with a place, trimmed to what makes sense there. */
 function placeActions(p: api.Point, label: string | null, kind = 'spot') {
-  const inside = covered(p), button = (name: IconName, text: string, run: () => void, main = false) => action(name, text, run, main ? { class: 'primary' } : {});
+  const button = (name: IconName, text: string, run: () => void, main = false) => action(name, text, run, main ? { class: 'primary' } : {});
   return el('div', { class: 'actions' },
-    inside && button('route', 'Start here', () => setStart(p, label), true),
-    inside && trip.start && !hidden && trip.through.length < MOST_POINTS && button('through', 'Pass through', () => addPoint('through', p)),
+    button('route', 'Start here', () => setStart(p, label), true),
+    trip.start && !hidden && trip.through.length < MOST_POINTS && button('through', 'Pass through', () => addPoint('through', p)),
     button('pin', 'Save pin', () => newPin(p, label ?? '', kind)),
-    !inside && button('book', 'What grows here', () => whatGrows(p)));
+    !trip.start && button('book', 'What grows here', () => whatGrows(p)));
 }
 
 function thingCard(t: Thing) {
@@ -518,13 +522,13 @@ function thingCard(t: Thing) {
 function placeCard(p: api.Place) {
   const region = book.regions.find((r) => r.id === regionOf(states, p.lon, p.lat));
   map?.card(p, el('div', {}, el('h3', {}, p.name ?? 'Place'), region && el('p', { class: 'kind' }, region.name),
-    !covered(p) && el('p', { class: 'hint' }, "Routes don't reach here yet, but the map and guide do."), placeActions(p, p.name)), 4);
+    placeActions(p, p.name)), 4);
 }
 
 function pinCard(pin: api.Pin) {
   map?.card(pin, el('div', {}, el('h3', {}, pin.name), pin.note && el('p', { class: 'pin-note' }, pin.note),
-    el('div', { class: 'actions' }, covered(pin) && action('route', 'Start here', () => setStart(pin, pin.name), { class: 'primary' }),
-      covered(pin) && trip.start && !hidden && trip.through.length < MOST_POINTS && action('through', 'Pass through', () => addPoint('through', pin)),
+    el('div', { class: 'actions' }, action('route', 'Start here', () => setStart(pin, pin.name), { class: 'primary' }),
+      trip.start && !hidden && trip.through.length < MOST_POINTS && action('through', 'Pass through', () => addPoint('through', pin)),
       action('edit', 'Edit', () => { const close = map!.card(pin, pinForm(pin, async (f) => { await pins.change(pin.id, f); close(); }, () => close()), 44); }),
       action('close', 'Remove', () => { map?.closeCard(); void pins.remove(pin); }))), 44);
 }
@@ -559,18 +563,18 @@ function addPoint(role: 'through' | 'avoid' | 'end', p: api.Point) {
 
 function rightClicked(p: api.Point, at: { x: number; y: number }) {
   map?.closeCard();
-  const inside = covered(p), full = (points: api.Point[]) => points.length >= MOST_POINTS, active = !!trip.start && !hidden;
+  const full = (points: api.Point[]) => points.length >= MOST_POINTS, active = !!trip.start && !hidden;
   openMenu(at, `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`, [
-    inside ? [{ icon: 'route', text: active ? 'Move the start here' : 'Start a route here', run: () => setStart(p, null) },
+    [{ icon: 'route', text: active ? 'Move the start here' : 'Start a route here', run: () => setStart(p, null) },
       active && { icon: 'through', text: 'Pass through here', run: () => addPoint('through', p), off: full(trip.through) },
       active && { icon: 'flag', text: 'End here', run: () => addPoint('end', p) },
-      active && { icon: 'avoid', text: 'Avoid this area', run: () => addPoint('avoid', p), off: full(trip.avoid) }] : [],
+      active && { icon: 'avoid', text: 'Avoid this area', run: () => addPoint('avoid', p), off: full(trip.avoid) }],
     [{ icon: 'pin', text: 'Save a pin', run: () => newPin(p) },
-      inside && { icon: 'parking', text: 'Find parking near here', run: () => void parkingCard(p) },
+      { icon: 'parking', text: 'Find parking near here', run: () => void parkingCard(p) },
       { icon: 'book', text: 'What grows here?', run: () => whatGrows(p) }],
     [{ icon: 'copy', text: 'Copy coordinates', run: () => void navigator.clipboard.writeText(`${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`).then(() => toast('Coordinates copied.'), () => toast("Couldn't copy the coordinates.")) },
-      inside && active && { icon: 'close', text: 'Clear route', run: clearTrip }],
-  ], !inside ? "Routes and parking don't reach here yet." : active ? undefined : 'Start a route to add stops, an end or areas to avoid.');
+      active && { icon: 'close', text: 'Clear route', run: clearTrip }],
+  ], active ? undefined : 'Start a route to add stops, an end or areas to avoid.');
 }
 
 async function parkingCard(p: api.Point) {

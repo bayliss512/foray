@@ -62,7 +62,7 @@ const businessKind = ['match', ['get', 'basic_category'], ...BUSINESS.flatMap(([
 
 /** Zoom from which detail streams from Overture outside Foray's own area. */
 export const DETAIL_ZOOM = 9;
-/** Below this, Overture's tiles drop most roads and most of what they know about land, so us-detail.pmtiles stands in. */
+/** Below this, Overture's tiles drop most roads and most of what they know about land, so us-detail.pmtiles and us-lands.pmtiles stand in. */
 const FULL_ZOOM = 14, FULL_LAND_ZOOM = 13;
 
 /** Layers that answer a click, most specific first. */
@@ -156,6 +156,7 @@ export function buildStyle(view: View, data: Overlays): StyleSpecification {
     sources: {
       overview: { type: 'vector', url: `pmtiles://${location.origin}/map/us.pmtiles` },
       'us-detail': { type: 'vector', url: `pmtiles://${location.origin}/map/us-detail.pmtiles` },
+      'us-lands': { type: 'vector', url: `pmtiles://${location.origin}/map/us-lands.pmtiles` },
       omaha: { type: 'vector', url: `pmtiles://${location.origin}/map/omaha.pmtiles` },
       'us-base': us('base', 13), 'us-transportation': us('transportation', FULL_ZOOM, FULL_ZOOM), 'us-divisions': us('divisions', 12),
       'us-buildings': us('buildings', 14, 14), 'us-places': us('places', 14, 14),
@@ -176,7 +177,7 @@ export function buildStyle(view: View, data: Overlays): StyleSpecification {
       // Close up, outside Foray's own area
       { ...base, id: 'far-cover', type: 'fill', 'source-layer': 'land_cover', paint: { 'fill-antialias': false, 'fill-color': coverColor('subtype') } },
       { ...base, id: 'far-land', type: 'fill', 'source-layer': 'land', filter: all(FILLED, among('subtype', 'forest', 'shrub', 'wetland', 'glacier')), paint: { 'fill-antialias': false, 'fill-color': coverColor('subtype') } },
-      { ...detail, id: 'us-lands', type: 'fill', 'source-layer': 'lands', minzoom: 8, maxzoom: FULL_LAND_ZOOM, filter: ['==', ['get', 'kind'], 'open'],
+      { source: 'us-lands', id: 'us-lands', type: 'fill', 'source-layer': 'lands', minzoom: 8, maxzoom: FULL_LAND_ZOOM, filter: ['==', ['get', 'kind'], 'open'],
         paint: { 'fill-color': c.park, 'fill-opacity': 0.55, 'fill-antialias': false } },
       { ...base, minzoom: FULL_LAND_ZOOM, id: 'far-landuse', type: 'fill', 'source-layer': 'land_use', filter: all(FILLED, ['any', among('subtype', 'park', 'protected'), among('class', 'recreation_ground', 'golf_course', 'cemetery', 'school', 'university')]),
         paint: { 'fill-opacity': 0.55, 'fill-antialias': false, 'fill-color': ['match', ['get', 'class'], 'golf_course', c.golf, 'cemetery', c.cemetery, ['school', 'university'], c.school,
