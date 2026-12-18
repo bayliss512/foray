@@ -12,9 +12,9 @@ Built on [Overture Maps](https://overturemaps.org/) data. The map, search and gu
 |---|---|---|
 | <img src="docs/screenshots/desktop-route.png" width="400" alt="A mushroom loop in Fontenelle Forest, with its summary beside the map"> | <img src="docs/screenshots/desktop-guide.png" width="400" alt="The field guide listing mushrooms of the Pacific Northwest, with a photo of each and the months it's found"> | <img src="docs/screenshots/phone-route.png" width="150" alt="The same route on a phone"> |
 
-## Why I chose this
+## Why I decided to make this
 
-I wanted something an average person would use, and something I'd be happy with however the assessment went. Of all the ideas, these two could help me enjoy any area I go to: a scavenging map, and a running route with sights along the way.
+My boyfriend and I love hunting for morels, foraging in general, and going on walks in the woods. The hard part is always knowing where to go: which woods are worth the drive, and how to turn a few promising spots into a good walk. I wanted something that could help us enjoy any area we visit, and that other people who like being outdoors would use too.
 
 Running-route planners already exist, and the one I tried sent me down a road with no sidewalk. A scavenging map on its own doesn't tell you how to spend an afternoon. Together they answer one question: *where should I go, and what will I find interesting on the way?*
 
@@ -29,7 +29,7 @@ I used Claude throughout, and **Claude wrote the code**. The direction, the deci
 | **Combining those two into one excursion planner** | One route engine with different scoring per mode |
 | Seeing that shrub and forest data could guide scavenging | The specific rules: forest edge for berries, woods near water for mushrooms |
 | Finding a competing planner and its no-sidewalk flaw | Sidewalk matching and the "no mapped sidewalk" figure |
-| Requiring that an average citizen would use it | Scoring every idea against that requirement |
+| Wanting something everyday people would actually use | Weighing every idea against that |
 | Choosing Omaha, and naming downtown, private farmland and private residential land as areas that should score badly | Excluding land by default, and showing habitat separately from permission |
 | Choosing the name, stack, modes, visual style and hosting | Suggesting the name and the options I chose from; the code, tests and build plan |
 | **The second version:** a national map, a regional guide, saved pins, parking, a right-click menu, layers, and a quieter field-manual panel that starts closed | How to do it: finding habitat in the browser, the tile pipeline, the guide's entries and how they're checked |
