@@ -3,12 +3,17 @@ import { expect, test, type Page } from '@playwright/test';
 const shots = '../../../docs/screenshots';
 const ZORINSKY = '/?at=41.2187,-96.1655&mi=4&find=berries&from=Zorinsky+Lake+Park';
 
+const NEBRASKA = { lat: 41.25, lon: -96.15 };
+/** Where the visitor's internet address says they are. Most tests need somewhere routes work. */
+const from = (page: Page, at: { lat: number; lon: number } | null) => page.route('**/api/here', (r) => r.fulfill({ json: { at } }));
+
 /** Fail on any console error or uncaught exception, whatever else the test checks. */
 test.beforeEach(async ({ page }) => {
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|tiles\.overturemaps\.org/.test(m.text())) problems.push(m.text()); });
   (page as Page & { problems?: string[] }).problems = problems;
+  await from(page, NEBRASKA);
 });
 test.afterEach(async ({ page }) => expect((page as Page & { problems?: string[] }).problems).toEqual([]));
 
@@ -43,6 +48,55 @@ test('opens quietly: a map, no panel and no route', async ({ page }, info) => {
   await expect(page.getByRole('button', { name: 'Mushrooms', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await draw(page);
   await page.screenshot({ path: `${shots}/${info.project.name}-map.png` });
+});
+
+/** The middle of the map, from the menu the keyboard opens there. */
+async function center(page: Page) {
+  await page.locator('.maplibregl-canvas').focus();
+  await page.keyboard.press('Shift+F10');
+  const at = (await page.getByRole('menu').getAttribute('aria-label'))!.split(', ').map(Number);
+  await page.keyboard.press('Escape');
+  return at;
+}
+
+test('opens near a visitor, wherever they are in the country', async ({ page }, info) => {
+  await from(page, { lat: 47.6, lon: -122.3 });
+  await open(page);
+  await expect(page.locator('#welcome')).toContainText('Across the Pacific Northwest');
+  await expect(page.locator('#welcome')).not.toContainText('Omaha');
+  if (process.env.LOOK) { await draw(page); await page.screenshot({ path: `${process.env.LOOK}/seattle-${info.project.name}.png` }); }
+  await page.keyboard.press('Escape');
+  const [lat, lon] = await center(page);
+  expect(Math.abs(lat - 47.6)).toBeLessThan(0.1);
+  expect(Math.abs(lon + 122.3)).toBeLessThan(0.1);
+  await tab(page, 'guide').click();
+  await expect(page.getByRole('combobox', { name: 'Region' })).toHaveValue('northwest');
+  await tab(page, 'plan').click();
+  await expect(page.locator('#results')).toContainText('only ready in eastern Nebraska');
+});
+
+for (const [where, at] of [['unknown', null], ['abroad', { lat: 51.5, lon: -0.1 }]] as const)
+  test(`opens on the whole country when the visitor is ${where}`, async ({ page }, info) => {
+    await from(page, at);
+    await open(page);
+    await expect(page.locator('#welcome')).toContainText('United States');
+    if (process.env.LOOK) { await draw(page); await page.screenshot({ path: `${process.env.LOOK}/${where}-${info.project.name}.png` }); }
+    await page.keyboard.press('Escape');
+    const [lat, lon] = await center(page);
+    expect(lat).toBeGreaterThan(33);
+    expect(lat).toBeLessThan(info.project.name === 'phone' ? 58 : 45);  // a tall screen also shows Canada
+    expect(lon).toBeGreaterThan(-104);
+    expect(lon).toBeLessThan(-88);
+  });
+
+test('prefers the device location when it is already allowed', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 35.6, longitude: -82.55 });
+  await open(page);
+  await page.keyboard.press('Escape');
+  const [lat, lon] = await center(page);
+  expect(Math.abs(lat - 35.6)).toBeLessThan(0.05);
+  expect(Math.abs(lon + 82.55)).toBeLessThan(0.05);
 });
 
 test('says hello once, and never gets in the way', async ({ page }) => {
@@ -320,7 +374,7 @@ test('searches the whole country, and says where routes stop', async ({ page }) 
   await box.fill('asheville');
   await expect(page.getByRole('option').first()).toContainText('Asheville, NC');
   await box.press('Enter');
-  await expect(page.locator('.card')).toContainText('Routes only cover Omaha so far');
+  await expect(page.locator('.card')).toContainText("Routes don't reach here yet");
   await page.locator('.card').getByRole('button', { name: 'What grows here' }).click();
   await expect(page.getByRole('combobox', { name: 'Region' })).toHaveValue('southeast');
 });
@@ -336,7 +390,7 @@ test('finds mushrooms by name and opens them in the guide', async ({ page }) => 
   await expect(entry.locator('summary')).toBeInViewport();
   await expect(entry.locator('summary')).toBeFocused();
   await expect(page.getByRole('combobox', { name: 'Region' })).toHaveValue('plains');
-  // Not listed around Omaha, so the guide goes where it is.
+  // Not listed in the Northern Plains, so the guide goes where it is.
   await box.fill('death cap');
   await expect(page.getByRole('option').first()).toContainText('Can be deadly');
   await page.getByRole('option').first().click();
@@ -393,7 +447,7 @@ test('admits when there is nothing to forage', async ({ page }) => {
 
 test('explains a link to somewhere routes do not reach', async ({ page }) => {
   await open(page, '/?at=40.81,-96.70&mi=4&find=scenic');
-  await expect(heading(page)).toHaveText('Routes only cover Omaha so far');
+  await expect(heading(page)).toHaveText("Routes don't reach there yet");
   await page.locator('.suggestions button').first().click();
   await expect(heading(page)).toHaveText(/scenic loop/);
 });

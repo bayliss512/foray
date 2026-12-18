@@ -239,8 +239,9 @@ export function buildStyle(view: View, data: Overlays): StyleSpecification {
         layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Medium'], 'text-size': fade(4, 11, 9, 14), 'text-padding': 8, 'symbol-sort-key': ['get', 'zoom'] },
         paint: { 'text-color': c.text, 'text-halo-color': c.halo, 'text-halo-width': 1.500 } },
       { id: 'region-names', type: 'symbol', source: 'regions', maxzoom: 6,
-        layout: { 'text-field': ['format', ['get', 'name'], { 'font-scale': 1 }, '\n', {}, ['get', 'note'], { 'font-scale': 0.72, 'text-font': ['literal', ['Noto Sans Regular']] }],
-          'text-font': ['Noto Sans Medium'], 'text-size': fade(3, 13, 6, 18), 'text-max-width': 9, 'text-allow-overlap': true },
+        // A phone showing the whole country only has room for short names.
+        layout: { 'text-field': ['step', ['zoom'], ['format', ['get', 'name'], {}], 2.8, ['format', ['get', 'name'], { 'font-scale': 1 }, '\n', {}, ['get', 'note'], { 'font-scale': 0.72, 'text-font': ['literal', ['Noto Sans Regular']] }]] as unknown as ExpressionSpecification,
+          'text-font': ['Noto Sans Medium'], 'text-size': fade(2, 10.5, 3, 13, 6, 18), 'text-max-width': ['step', ['zoom'], 5.5, 2.8, 9], 'text-allow-overlap': true },
         paint: { 'text-color': c.text, 'text-halo-color': c.halo, 'text-halo-width': 2 } },
     ],
   };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Guide } from './api';
-import { findSpecies, seasonPicks, spans } from './guide';
+import { findSpecies, nationwide, seasonPicks, spans } from './guide';
 import { eligible, never } from './national';
 import { phone } from './results';
 import { duration, fromQuery, miles, newTrip, percentages, toQuery } from './state';
@@ -56,6 +56,11 @@ describe('what is in season', () => {
   it('looks ahead when nothing is out, past the end of the year', () => {
     expect(seasonPicks(guide, 'plains', 1)).toMatchObject({ now: [], next: { species: { id: 'morel' }, month: 4 } });
     expect(seasonPicks(guide, 'plains', 10)).toMatchObject({ now: [], next: { species: { id: 'oyster' }, month: 12 } });
+  });
+  it('speaks for the whole country only when half of it agrees', () => {
+    const regions = [{ id: 'a' }, { id: 'b' }, { id: 'c' }], at = (...months: number[]) => ({ seen: 10, months });
+    const us = nationwide({ regions, species: [{ id: 'wide', regions: { a: at(5, 6), b: at(6) } }, { id: 'local', regions: { c: at(6) } }] } as unknown as Guide);
+    expect(us.species.map((s) => s.regions.us)).toEqual([{ seen: 20, months: [6] }, { seen: 10, months: [] }]);
   });
 });
 

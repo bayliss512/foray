@@ -51,7 +51,7 @@ public sealed class Planner(Graph graph, Places places, Meta meta, LoopFinder fi
         var start = new GeoPoint(request.Lat, request.Lon);
         var b = meta.Bounds;
         if (request.Lon < b[0] || request.Lat < b[1] || request.Lon > b[2] || request.Lat > b[3])
-            throw new CannotPlan("outside", $"Foray only covers {meta.Area} for now.", Suggest(start, mode));
+            throw new CannotPlan("outside", $"Route planning only covers {meta.Area} so far. The map and guide work across the US.", Suggest(start, mode));
         if (graph.Nearest(start, SnapReach) is not { } snap)
             throw new CannotPlan("no-path", "There's no mapped public path or quiet street within a quarter mile of that spot.", Suggest(start, mode));
 
@@ -108,18 +108,20 @@ public sealed class Planner(Graph graph, Places places, Meta meta, LoopFinder fi
         return [.. places.Starts[mode.ToString().ToLowerInvariant()].OrderBy(Distance).Take(3)];
     }
 
-    public IReadOnlyList<PlaceEntry> Search(string query)
+    /// <summary>Towns and public land across the country, and everything searchable in the route area. Local puts the route area first.</summary>
+    public IReadOnlyList<PlaceEntry> Search(string query, bool local)
     {
         query = query.Trim();
         if (query.Length < 2) return [];
         int Kind(string kind) => Array.IndexOf(["park", "trail", "town", "neighborhood", "sight"], kind);
-        // Local places come first, unless only part of the name matches and somewhere else matches better.
+        // Places in the route area come first for someone looking there, unless only part of the name matches and somewhere else matches better.
         bool Near(PlaceEntry p) => p.Lon > meta.Bounds[0] && p.Lon < meta.Bounds[2] && p.Lat > meta.Bounds[1] && p.Lat < meta.Bounds[3];
-        var local = places.Search.Select(p => (Place: p, Rank: Match.Rank(p.Name!, p.Name!, query))).Where(x => x.Rank < Match.None)
+        var near = places.Search.Select(p => (Place: p, Rank: Match.Rank(p.Name!, p.Name!, query))).Where(x => x.Rank < Match.None)
             .OrderBy(x => x.Rank).ThenBy(x => Kind(x.Place.Kind)).ThenBy(x => x.Place.Name!.Length).Take(8).ToList();
         var far = national.Search(query, 12).Where(p => !Near(p)).ToList();
-        var sure = local.Where(x => x.Rank <= 1).Take(5).Select(x => x.Place).ToList();
-        var rest = local.Select(x => x.Place).Except(sure);
-        return [.. sure.Concat(far.Take(Math.Max(3, 8 - local.Count))).Concat(rest).Take(8)];
+        if (!local) return [.. far.Take(5).Concat(near.Select(x => x.Place)).Concat(far.Skip(5)).Take(8)];
+        var sure = near.Where(x => x.Rank <= 1).Take(5).Select(x => x.Place).ToList();
+        var rest = near.Select(x => x.Place).Except(sure);
+        return [.. sure.Concat(far.Take(Math.Max(3, 8 - near.Count))).Concat(rest).Take(8)];
     }
 }

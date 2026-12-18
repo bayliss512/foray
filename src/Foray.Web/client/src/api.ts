@@ -56,11 +56,14 @@ const json = <T>(r: Response): Promise<T> => r.json();
 const only = ({ lat, lon, miles, mode, through, end, avoid, avoidBare }: Request): Request => ({ lat, lon, miles, mode, through, end, avoid, avoidBare });
 
 export const plan = async (request: Request, signal: AbortSignal) => json<Plan>(await post('/api/loops', only(request), signal));
-export const search = async (q: string, signal: AbortSignal) => json<Place[]>(await send(`/api/search?q=${encodeURIComponent(q)}`, { signal }));
+/** Local puts places where routes work first. */
+export const search = async (q: string, local: boolean, signal: AbortSignal) => json<Place[]>(await send(`/api/search?q=${encodeURIComponent(q)}&local=${local}`, { signal }));
 export const gpx = async (request: Request, route: number) => (await post(`/api/gpx?route=${route}`, only(request))).blob();
 export const parking = async ({ lat, lon }: Point) => json<Parking[]>(await post('/api/parking', { lat, lon }));
 export const meta = async () => json<Meta>(await send('/api/meta'));
 export const geography = async () => json<Geography>(await send('/api/states'));
+/** Roughly where this visitor is, going by their internet address. */
+export const here = async () => (await json<{ at: Point | null }>(await send('/api/here'))).at;
 export const guide = async () => json<Guide>(await send('/api/guide'));
 
 export const me = async () => json<Me>(await send('/api/me'));

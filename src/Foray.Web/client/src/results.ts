@@ -143,13 +143,13 @@ function suggestions(places: Place[], title: string, actions: Actions, drawing: 
 }
 
 /** Shown before there's a start, so the empty panel still offers a way in. */
-export function showWelcome(into: HTMLElement, mode: Mode, places: Place[], actions: Actions) {
+export function showWelcome(into: HTMLElement, mode: Mode, places: Place[], actions: Actions, near: boolean) {
   const what = { mushrooms: 'Good mushroom ground to begin from:', berries: 'Good berry ground to begin from:', scenic: 'Good views to begin from:' }[mode];
-  into.replaceChildren(suggestions(places, what, actions, mode === 'scenic' ? 'scenic' : 'forest'));
+  into.replaceChildren(suggestions(places, near ? what : 'Walks are only ready in eastern Nebraska so far. Try one there:', actions, mode === 'scenic' ? 'scenic' : 'forest'));
 }
 
 const TITLES: Record<string, string> = {
-  outside: 'Routes only cover Omaha so far', 'no-path': 'No way to walk from there', 'no-route': 'No route for that', offline: "Can't connect", busy: 'Slow down a little',
+  outside: "Routes don't reach there yet", 'no-path': 'No way to walk from there', 'no-route': 'No route for that', offline: "Can't connect", busy: 'Slow down a little',
 };
 
 export function showProblem(into: HTMLElement, problem: Problem, actions: Actions) {

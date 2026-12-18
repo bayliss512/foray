@@ -1,12 +1,12 @@
 # Foray
 
-**A map of promising mushroom and berry ground, a guide to what grows in each part of the US, and walking loops through the best of Omaha.**
+**A map of promising mushroom and berry ground, a guide to what grows in each part of the US, and a planner for walks to find it.**
 
-Built on [Overture Maps](https://overturemaps.org/) data. The map and guide cover the whole country. Route planning covers Douglas and Sarpy counties, Nebraska.
+Built on [Overture Maps](https://overturemaps.org/) data. The map, search and guide cover the whole country. Route planning needs far heavier data, so for now it covers two counties in Nebraska.
 
 **Try it: [foray.ashleybayliss.com](https://foray.ashleybayliss.com/)**
 
-![Foray's map of Omaha with a short welcome, promising mushroom ground shaded, and drawings marking mushrooms, woods and camps](docs/screenshots/desktop-map.png)
+![Foray's map, opened near a visitor, with a short welcome, promising mushroom ground shaded, and drawings marking mushrooms, woods and camps](docs/screenshots/desktop-map.png)
 
 | A route | The field guide | Phone |
 |---|---|---|
@@ -53,7 +53,7 @@ Claude named the four places used to check the scoring (Fontenelle Forest, Zorin
 
 ## What it does
 
-- **Opens on a map, not a form.** A short welcome says what's in season this month, offers three ways in and shows once. The side panel stays closed until something needs it, and details stay folded until asked for (designers call this progressive disclosure).
+- **Opens where you are, on a map, not a form.** It uses your device's location if you've already allowed it, then the rough area Cloudflare gives for your IP address, then the whole country. None of it is stored. A short welcome says what's in season this month, offers three ways in and shows once. The side panel stays closed until something needs it, and details stay folded until asked for (designers call this progressive disclosure).
 - **Shows where to look.** Promising ground is shaded or hatched, with adjustable strength. Icons mark the best spots, woods, camps, parking, food and restrooms.
 - **Says what grows there.** 79 wild foods and poisonous look-alikes across 11 regions: mushrooms and truffles, berries and fruits, nuts and greens. Each has the months it's found, what it's mistaken for, and whether it's poisonous. Search finds them by name.
 - **Stays out of the way.** Click Foray, or Hide on the route, to put a route away and just look at the map. Plan brings it back, and nothing moves the map unless you ask.
@@ -63,12 +63,12 @@ Claude named the four places used to check the scoring (Fontenelle Forest, Zorin
 
 ## How it works
 
-1. **Extract.** Python and DuckDB pull Omaha, and the country's main roads and public land, from Overture's public GeoParquet files.
+1. **Extract.** Python and DuckDB pull the country's main roads and public land, and every path in the route area, from Overture's public GeoParquet files.
 2. **Score.** Every stretch of path gets a Mushrooms, Berries and Scenic score from the land cover, water, parks and sights around it.
 3. **Route.** A C# engine builds loops of the requested length, favoring high scores and avoiding repeated streets and roads with no mapped sidewalk.
 4. **Explain.** Each route says what it passes and why each spot was picked.
 
-Outside Omaha, the browser works out habitat as you pan, by the same rules, from land cover, water and public land tiles. The shading itself never has to be precomputed for the whole country.
+Everywhere else, the browser works out habitat as you pan, by the same rules, from land cover, water and public land tiles. The shading itself never has to be precomputed for the whole country.
 
 Overture themes used: transportation, base (land, land cover, land use, water, infrastructure), places, buildings and divisions. The map is built from Overture too, so no other map service is involved.
 
@@ -109,7 +109,7 @@ This shows the scoring behaves as intended. It doesn't prove anything grows ther
 - **Land is excluded by default.** Overture doesn't say who owns land. Foraging scores only count inside mapped parks, protected areas and recreation grounds. This misses some good spots, but is much less likely to send someone onto private property.
 - **Habitat, not finds.** The data has no species, soil or rainfall, so Foray says "promising ground" and never promises a find. The guide is kept separate from the map: it covers a region, not a spot.
 - **Routes in one metro area, done properly,** instead of everywhere done roughly. A national walking network would need a routing server far bigger than my PC.
-- **Close-up detail outside Omaha streams from Overture's own tiles.** Overture offers them for looking at the data, not for production, and removes each release after about 60 days. Foray switches to the newest release by itself, and falls back to its own zoomed-out map if they're unreachable. A busier site should host its own.
+- **Close-up detail outside the route area streams from Overture's own tiles.** Overture offers them for looking at the data, not for production, and removes each release after about 60 days. Foray switches to the newest release by itself, and falls back to its own zoomed-out map if they're unreachable. A busier site should host its own.
 - **Accounts hold a username, a password and pins.** Not asking for an email means less to leak, but a lost password can't be reset.
 - **Cut:** turn-by-turn navigation, AI chat, and live conditions.
 
@@ -123,7 +123,7 @@ This shows the scoring behaves as intended. It doesn't prove anything grows ther
 
 ## Run it
 
-Needs the .NET 10 SDK and Node 24. The processed data is in the repository. Close-up map detail outside Omaha needs an internet connection.
+Needs the .NET 10 SDK and Node 24. The processed data is in the repository. Close-up map detail outside the route area needs an internet connection.
 
 ```bash
 cd src/Foray.Web/client && npm ci && npm run build && cd -
@@ -140,7 +140,7 @@ python -m pytest pipeline/tests
 (cd src/Foray.Web/client && npm test && npx playwright install chromium && npm run e2e)
 dotnet run -c Release --project tests/Foray.Bench     # the 1,800-request check
 
-# Rebuild the data from Overture (about 370 MB for Omaha)
+# Rebuild the data from Overture (about 370 MB for the route area)
 cd pipeline && pip install -r requirements.txt
 python download.py && python usmap.py && python build.py && python tiles.py && python evaluate.py
 python usdetail.py                                    # national roads and public land; reads about 10 GB
@@ -150,7 +150,7 @@ python evaluate.py 41.2345,-96.1234                   # score your own spots; no
 
 Every scoring number is in [`pipeline/weights.json`](pipeline/weights.json).
 
-**Deployment:** Docker Compose behind a Cloudflare Tunnel on my Linux PC. Copy `deploy/.env.example` to `deploy/.env`, add the tunnel token, and run `docker compose up -d --build` in `deploy/`. `deploy/update.sh` pulls and rebuilds. Accounts and pins live in the `state` volume, which is the only thing to back up. `deploy/install-arch.sh` wraps those steps for a fresh Arch machine, but I haven't used it: Docker was already set up on mine. The image also runs on any host that takes a Dockerfile (port 8080, about 125 MB of memory).
+**Deployment:** Docker Compose behind a Cloudflare Tunnel on my Linux PC. Copy `deploy/.env.example` to `deploy/.env`, add the tunnel token, turn on "Add visitor location headers" in Cloudflare so the map can open near visitors, and run `docker compose up -d --build` in `deploy/`. `deploy/update.sh` pulls and rebuilds. Accounts and pins live in the `state` volume, which is the only thing to back up. `deploy/install-arch.sh` wraps those steps for a fresh Arch machine, but I haven't used it: Docker was already set up on mine. The image also runs on any host that takes a Dockerfile (port 8080, about 125 MB of memory).
 
 | Folder | What's inside |
 |---|---|

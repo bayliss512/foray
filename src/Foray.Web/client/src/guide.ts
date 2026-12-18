@@ -50,12 +50,23 @@ export function seasonPicks(guide: Guide, region: string, month: number, group: 
   return { now, next: null };
 }
 
-/** The picks with a photo each. Choosing one opens its guide entry, warnings included. */
-export function seasonStrip(guide: Guide, region: string, month: number, group: Species['group'] | null, pick: (s: Species) => void): HTMLElement | null {
+/** The same guide with one region, the whole country: a month counts when at least half the regions have it then. */
+export function nationwide(guide: Guide): Guide {
+  const species = guide.species.map((s) => {
+    const all = Object.values(s.regions);
+    const months = MONTHS.map((_, i) => i + 1).filter((m) => all.filter((r) => r.months.includes(m)).length * 2 >= guide.regions.length);
+    return { ...s, regions: { us: { seen: all.reduce((sum, r) => sum + r.seen, 0), months } } };
+  });
+  return { regions: [{ id: 'us', name: 'United States', states: [] }], species };
+}
+
+/** The picks with a photo each. Choosing one opens its guide entry, warnings included. No region means the whole country. */
+export function seasonStrip(full: Guide, at: string | null, month: number, group: Species['group'] | null, pick: (s: Species) => void): HTMLElement | null {
+  const guide = at ? full : nationwide(full), region = at ?? 'us', original = (s: Species) => full.species.find((o) => o.id === s.id)!;
   const { now, next } = seasonPicks(guide, region, month, group), place = guide.regions.find((r) => r.id === region)!.name, what = group ? GROUP[group][1] : 'finds';
   if (!now.length) return next && el('p', { class: 'season quiet' }, `Few ${what} are in season in the ${place} in ${MONTHS[month - 1]}. Next up: ${next.species.name.toLowerCase()}, from ${MONTHS[next.month - 1]}.`);
   return el('div', { class: 'season' }, el('h3', {}, `In season now, in ${MONTHS[month - 1]}`),
-    el('div', {}, ...now.map((s) => el('button', { type: 'button', click: () => pick(s) },
+    el('div', {}, ...now.map((s) => el('button', { type: 'button', click: () => pick(original(s)) },
       el('img', { src: `/map/photos/${s.id}-small.webp`, alt: '', width: '48', height: '48', decoding: 'async' }), el('span', {}, el('strong', {}, s.name), el('small', { class: `use ${s.use}` }, USE[s.use]))))),
     el('p', { class: 'hint' }, `Across the ${place}. Never eat anything you can't identify with certainty.`));
 }

@@ -104,7 +104,8 @@ app.MapGet("/api/meta", (TileRelease tiles) => new { meta.Release, meta.Area, me
 app.MapGet("/api/states", (HttpContext http) => Cached(http, Results.Text(national.States, "application/json")));
 app.MapGet("/api/guide", (HttpContext http) => Cached(http, Results.Bytes(guide, "application/json")));
 app.MapAccounts();
-app.MapGet("/api/search", (string? q, Planner planner) => planner.Search(q is { Length: > 80 } ? q[..80] : q ?? ""));
+app.MapGet("/api/search", (string? q, bool? local, Planner planner) => planner.Search(q is { Length: > 80 } ? q[..80] : q ?? "", local ?? false));
+app.MapGet("/api/here", (HttpContext http) => { http.Response.Headers.CacheControl = "no-store"; return new { at = Visitor.Near(http.Request.Headers) }; });
 
 // Where to park near a point. A POST for the same reason as GPX below.
 app.MapPost("/api/parking", (GeoPoint at, ParkingFinder parking) =>

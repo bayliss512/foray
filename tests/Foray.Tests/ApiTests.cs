@@ -148,7 +148,32 @@ public class ApiTests(ForayApp app) : IClassFixture<ForayApp>
     }
 
     [Fact]
-    public async Task Search_covers_the_country_with_Omaha_first()
+    public async Task Says_roughly_where_a_visitor_is_or_nothing()
+    {
+        async Task<string> Here(string? lat, string? lon)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, "/api/here");
+            if (lat is not null) request.Headers.Add("cf-iplatitude", lat);
+            if (lon is not null) request.Headers.Add("cf-iplongitude", lon);
+            var response = await _http.SendAsync(request);
+            Assert.True(response.Headers.CacheControl!.NoStore);
+            return await response.Content.ReadAsStringAsync();
+        }
+        Assert.Equal("{\"at\":{\"lat\":47.6,\"lon\":-122.3}}", await Here("47.60621", "-122.33207"));
+        foreach (var (lat, lon) in new[] { (null, null), ("47.6", null), ("north", "-122"), ("95", "-122"), ("NaN", "1") }) Assert.Equal("{\"at\":null}", await Here(lat, lon));
+    }
+
+    [Fact]
+    public async Task Search_puts_the_route_area_first_only_for_people_looking_there()
+    {
+        async Task<string> First(bool local) => (await _http.GetFromJsonAsync<JsonElement>($"/api/search?q=fairview&local={local}"))[0].GetProperty("name").GetString()!;
+        Assert.DoesNotContain(", ", await First(true));
+        Assert.Contains(", ", await First(false));
+        Assert.Equal("Zorinsky Lake Park", (await _http.GetFromJsonAsync<JsonElement>("/api/search?q=zorinsky%20lake"))[0].GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task Search_covers_the_country()
     {
         var far = await _http.GetFromJsonAsync<JsonElement>("/api/search?q=asheville");
         Assert.Equal("Asheville, NC", far[0].GetProperty("name").GetString());

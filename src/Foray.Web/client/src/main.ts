@@ -61,21 +61,37 @@ function applyView() {
 let map: MapView | null = null, meta: api.Meta, guide: GuidePanel, book: api.Guide, states: GeoJSON.FeatureCollection;
 let plan: api.Plan | null = null, pending: AbortController | null = null, timer = 0, hidden = false;
 const month = new Date().getMonth() + 1;
+/** Where the visitor seems to be, and its guide region. Both are null when that isn't known or isn't in the US. */
+let here: (api.Point & { zoom: number }) | null = null, home: string | null = null;
 applyView();
 
+/** This device's position, but only if they've already allowed it: a first visit shouldn't open with a question. */
+async function device(): Promise<typeof here> {
+  const allowed = await navigator.permissions?.query({ name: 'geolocation' }).catch(() => null);
+  if (allowed?.state !== 'granted') return null;
+  return new Promise((done) => navigator.geolocation.getCurrentPosition(
+    (at) => done({ lat: at.coords.latitude, lon: at.coords.longitude, zoom: 12 }), () => done(null), { timeout: 2500, maximumAge: 600_000 }));
+}
+async function locate(): Promise<typeof here> {
+  const [exact, rough] = await Promise.all([device().catch(() => null), api.here().catch(() => null)]);
+  return exact ?? (rough && { ...rough, zoom: 10 });
+}
+
 async function begin() {
-  const [facts, geography, species, badges] = await Promise.all([api.meta(), api.geography(), api.guide(), drawBadges()]);
+  const [facts, geography, species, badges, near] = await Promise.all([api.meta(), api.geography(), api.guide(), drawBadges(), locate()]);
   meta = facts;
   book = species;
   const regions = regionLayers(geography, species, month);
   states = regions.states;
+  home = near && regionOf(states, near.lon, near.lat);
+  here = home ? near : null;
   let finds = 0, warned = false;
   startNational({
     tiles: meta.tiles, home: meta.bounds,
     onFinds: () => { clearTimeout(finds); finds = window.setTimeout(() => map?.showFinds(), 250); },
     onTrouble: () => { if (!warned) toast("Close-up map detail isn't loading right now. The zoomed-out map still works."); warned = true; },
   });
-  map = new MapView($('map'), { ...view }, badges, meta.bounds, opening(), regions, trip.start, insets());
+  map = new MapView($('map'), { ...view }, badges, meta.bounds, regions, trip.start ? { ...trip.start, zoom: 13 } : here, insets());
   map.insets = insets;
   map.onMove = drawBar;
   map.onClick = clicked;
@@ -87,15 +103,13 @@ async function begin() {
     else changeTrip(() => { if (role === 'end') trip.end = p; else trip[role][i] = p; });
   };
   map.onPin = pinCard;
-  guide = new GuidePanel($('guide-panel'), species, { region: HOME_REGION, see: (r) => { if (phone.matches) closePanel(); seeRegion(r.id); } });
+  guide = new GuidePanel($('guide-panel'), species, { region: home ?? 'midwest', see: (r) => { if (phone.matches) closePanel(); seeRegion(r.id); } });
   $('coverage').textContent = `The map and the guide cover the whole United States. Routes, parking suggestions and numbered spots cover ${meta.area}, with ${Math.round(meta.kilometers / 1.609).toLocaleString()} miles of walkable ways.`;
   $('map').dataset.ready = 'true';
   void pins.load();
   if (trip.start) { openPanel('plan', false); void find(true); void loadParking(trip.start); } else { welcome(); greet(); }
 }
 
-/** Where Omaha is, and the only place routes cover. */
-const HOME_REGION = 'plains';
 function showSpecies(s: api.Species) {
   openPanel('guide', false);
   const region = guide.reveal(s);
@@ -106,7 +120,12 @@ function showSpecies(s: api.Species) {
 function greet() {
   if (localStorage.getItem('welcomed')) return;
   $('welcome-scene').replaceChildren(scene('welcome'));
-  $('welcome-season').replaceChildren(seasonStrip(book, HOME_REGION, month, null, showSpecies) ?? '');
+  $('welcome-season').replaceChildren(seasonStrip(book, home, month, null, showSpecies) ?? '');
+  // Lead with what works where they are.
+  const ready = !!here && covered(here);
+  document.querySelector('[data-welcome=plan]')!.classList.toggle('primary', ready);
+  document.querySelector('[data-welcome=guide]')!.classList.toggle('primary', !ready);
+  if (!home) document.querySelector('[data-welcome=guide]')!.textContent = 'Open the field guide';
   $('welcome').hidden = false;
 }
 function greeted() {
@@ -128,8 +147,7 @@ function insets() {
   if (phone.matches) return { top: 130, right: 30, left: 30, bottom: Math.max(70, innerHeight - Math.min(open?.top ?? innerHeight, bar?.top ?? innerHeight)) + 20 };
   return { top: 90, right: 70, bottom: bar ? 90 : 40, left: Math.max(120, (open?.right ?? 72) + 45) };
 }
-/** A phone can't show both counties close enough for any detail, so it gets the city. */
-const opening = (): api.Meta['bounds'] => (phone.matches ? [-96.2, 41.12, -95.87, 41.37] : meta.bounds);
+/** Whether routes can be planned here. */
 const covered = (p: api.Point) => p.lon > meta.bounds[0] && p.lon < meta.bounds[2] && p.lat > meta.bounds[1] && p.lat < meta.bounds[3];
 
 // Panels: closed until something calls for one -----------------------------------------------------------
@@ -150,6 +168,7 @@ function openPanel(name: PanelName, focus = true) {
   panel.hidden = false;
   greeted();
   if (name === 'plan' && hidden) setHidden(false);
+  if (name === 'plan' && map && !trip.start) welcome();  // what it suggests depends on where the map is now
   if (name === 'guide' && map && map.zoom >= 4) guide.show(regionOf(states, map.center.lon, map.center.lat));
   settlePanel();
   if (focus) panel.focus({ preventScroll: true });
@@ -236,8 +255,8 @@ const GOOD_STARTS: Record<api.Mode, api.Place[]> = {
 function welcome() {
   $<HTMLDetailsElement>('ask').open = true;
   drawTrip();
-  showWelcome(results, trip.mode, GOOD_STARTS[trip.mode], actions);
-  if (trip.mode !== 'scenic') results.prepend(seasonStrip(book, HOME_REGION, month, trip.mode, showSpecies) ?? '');
+  showWelcome(results, trip.mode, GOOD_STARTS[trip.mode], actions, !!map && covered(map.center));
+  if (trip.mode !== 'scenic') results.prepend(seasonStrip(book, home, month, trip.mode, showSpecies) ?? '');
 }
 
 function render(fit = true) {
@@ -286,7 +305,7 @@ function changeTrip(change: () => void, options: { delay?: number; fit?: boolean
 
 function setStart(p: api.Point, label: string | null) {
   if (!covered(p)) {
-    toast(`Routes only cover Omaha so far. The map and guide work everywhere.`);
+    toast("Routes don't reach there yet. The map and guide work across the US.");
     if (plan) render(false);  // puts a dragged marker back
     return;
   }
@@ -397,7 +416,7 @@ $('locate').addEventListener('click', () => {
     (error) => fail(error.code === error.PERMISSION_DENIED ? 'Location is turned off for this site.' : "Couldn't find your location."),
     { timeout: 10_000, maximumAge: 60_000 });
 });
-placeSearch(place, $('matches'), { pick: (p) => setStart(p, p.name), restore: startName });
+placeSearch(place, $('matches'), { local: () => true, pick: (p) => setStart(p, p.name), restore: startName });
 
 let parkingFor = 0;
 async function loadParking(p: api.Point) {
@@ -413,7 +432,7 @@ async function loadParking(p: api.Point) {
 // The search bar, chips and layers --------------------------------------------------------------------------
 
 const searchBox = $<HTMLInputElement>('find');
-placeSearch(searchBox, $('find-matches'), { pick: (p) => {
+placeSearch(searchBox, $('find-matches'), { local: () => !!map && covered(map.center), pick: (p) => {
   $('find-clear').hidden = false;
   greeted();
   map?.goTo(p, p.kind === 'town' || /national (park|forest|grassland)|wilderness/i.test(p.name ?? '') ? 11 : 14);
@@ -499,7 +518,7 @@ function thingCard(t: Thing) {
 function placeCard(p: api.Place) {
   const region = book.regions.find((r) => r.id === regionOf(states, p.lon, p.lat));
   map?.card(p, el('div', {}, el('h3', {}, p.name ?? 'Place'), region && el('p', { class: 'kind' }, region.name),
-    !covered(p) && el('p', { class: 'hint' }, 'Routes only cover Omaha so far, but the map and guide work here.'), placeActions(p, p.name)), 4);
+    !covered(p) && el('p', { class: 'hint' }, "Routes don't reach here yet, but the map and guide do."), placeActions(p, p.name)), 4);
 }
 
 function pinCard(pin: api.Pin) {
@@ -551,7 +570,7 @@ function rightClicked(p: api.Point, at: { x: number; y: number }) {
       { icon: 'book', text: 'What grows here?', run: () => whatGrows(p) }],
     [{ icon: 'copy', text: 'Copy coordinates', run: () => void navigator.clipboard.writeText(`${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`).then(() => toast('Coordinates copied.'), () => toast("Couldn't copy the coordinates.")) },
       inside && active && { icon: 'close', text: 'Clear route', run: clearTrip }],
-  ], !inside ? 'Routes and parking only cover Omaha so far.' : active ? undefined : 'Start a route to add stops, an end or areas to avoid.');
+  ], !inside ? "Routes and parking don't reach here yet." : active ? undefined : 'Start a route to add stops, an end or areas to avoid.');
 }
 
 async function parkingCard(p: api.Point) {

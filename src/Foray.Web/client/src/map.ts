@@ -28,6 +28,9 @@ function circle({ lat, lon }: Point): GeoJSON.Feature {
   return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } };
 }
 
+/** What people see when Foray doesn't know where they are: the lower 48. */
+const COUNTRY: [[number, number], [number, number]] = [[-124.8, 24.4], [-66.9, 49.4]];
+
 /** The map: draws whatever it's told, and reports what people do to it. */
 export class MapView {
   private map: GlMap;
@@ -51,15 +54,15 @@ export class MapView {
   /** Room taken up by panels, so that nothing important ends up underneath them. */
   insets: () => { top: number; right: number; bottom: number; left: number } = () => ({ top: 70, right: 60, bottom: 50, left: 50 });
 
-  constructor(container: HTMLElement, private view: View, badges: Map<string, ImageData>, bounds: Meta['bounds'], opening: Meta['bounds'],
-    geography: Pick<Overlays, 'states' | 'towns' | 'regions'>, at: Point | null, padding: { top: number; right: number; bottom: number; left: number }) {
+  constructor(container: HTMLElement, private view: View, badges: Map<string, ImageData>, bounds: Meta['bounds'],
+    geography: Pick<Overlays, 'states' | 'towns' | 'regions'>, at: (Point & { zoom: number }) | null, padding: { top: number; right: number; bottom: number; left: number }) {
     const [w, s, e, n] = bounds;
     this.data = { ...geography, route: nothing(), others: nothing(), avoid: nothing(), finds: nothing(),
       home: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] } } };
     this.map = new GlMap({
-      container, style: buildStyle(view, this.data), minZoom: 2.5, maxZoom: 18.5, dragRotate: false, pitchWithRotate: false, attributionControl: false,
-      maxBounds: [[-179.9, 5], [-45, 76]], renderWorldCopies: false,
-      ...(at ? { center: [at.lon, at.lat], zoom: 13 } : { bounds: [[opening[0], opening[1]], [opening[2], opening[3]]], fitBoundsOptions: { padding } }),
+      container, style: buildStyle(view, this.data), minZoom: 1.8, maxZoom: 18.5, dragRotate: false, pitchWithRotate: false, attributionControl: false,
+      maxBounds: [[-179.9, 1], [-30, 82]], renderWorldCopies: false,
+      ...(at ? { center: [at.lon, at.lat], zoom: at.zoom } : { bounds: COUNTRY, fitBoundsOptions: { padding } }),
     });
     this.map.touchZoomRotate.disableRotation();
     this.map.addControl(new AttributionControl({ compact: true, customAttribution:
