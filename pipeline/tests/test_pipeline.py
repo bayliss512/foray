@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sys
 
 import numpy as np
@@ -97,6 +98,13 @@ def test_every_guide_entry_has_a_credited_photo_and_warns_about_lookalikes():
         assert s["confused"] and s["habitat"] and s["look"], s["name"]
         assert s["use"] in ("eaten", "caution", "inedible", "poisonous", "deadly"), s["name"]
         assert s["regions"] and all(r["months"] and set(r["months"]) <= set(range(1, 13)) for r in s["regions"].values()), s["name"]
+
+
+def test_every_mushroom_says_how_it_is_cooked_and_lookalikes_stay_lookalikes():
+    for s in load("guide.json")["species"]:
+        assert s["cooking"] or s["group"] != "mushrooms", s["name"]
+        # Cooking and eating advice belongs in its own line, not in what a species is confused with.
+        assert not re.search(r"\b(raw|cook\w*|cyanide|can kill|vomiting)\b", s["confused"], re.I), s["name"]
 
 
 def test_private_parking_is_left_out():

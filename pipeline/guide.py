@@ -9,7 +9,7 @@ import time
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from species import BERRIES, GREENS, MUSHROOMS, NUTS
+from species import BERRIES, COOKING, GREENS, MUSHROOMS, NUTS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "data", "guide.json")
@@ -85,6 +85,9 @@ def main():
     assert wanted == set(ids), wanted ^ set(ids)
 
     photos = json.load(open(PHOTOS, encoding="utf8"))
+    known = {e[0] for _, entries, _ in GROUPS for e in entries}
+    assert set(COOKING) <= known, set(COOKING) - known
+    assert {e[0] for e in MUSHROOMS} <= set(COOKING), {e[0] for e in MUSHROOMS} - set(COOKING)
     species = []
     for group, entries, fruiting in GROUPS:
         for ident, name, latin, use, habitat, look, confused, *rest in entries:
@@ -106,7 +109,7 @@ def main():
                     found[region] = dict(seen=sum(counts), months=[m + 1 for m, n in enumerate(counts) if n >= IN_SEASON * max(counts)])
             print(f"{name}: {', '.join(f'{r} {v['seen']}' for r, v in found.items()) or 'NOWHERE'}" + (f"  (unknown: {missing})" if missing else ""), flush=True)
             species.append(dict(id=ident, group=group, name=name, latin=", ".join(t["name"] for t in taxa[:3]) + (" and others" if len(taxa) > 3 else ""),
-                                use=use, habitat=habitat, look=look, confused=confused, introduced=bool(rest and rest[0]), photo=photos[ident],
+                                use=use, habitat=habitat, look=look, confused=confused, cooking=COOKING.get(ident), introduced=bool(rest and rest[0]), photo=photos[ident],
                                 photos=f"https://www.inaturalist.org/taxa/{taxa[0]['id']}", regions=found))
             slim(cache)
             json.dump(cache, open(CACHE, "w"))

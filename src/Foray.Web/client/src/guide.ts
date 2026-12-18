@@ -99,7 +99,7 @@ export function regionOf(states: GeoJSON.FeatureCollection, lon: number, lat: nu
   return null;
 }
 
-/** The regional guide. A row says what and when; opening it says where, how to recognize it and what it's mistaken for. */
+/** The regional guide. A row says what and when; opening it says where, how to recognize it, what it's mistaken for and how it's cooked. */
 export class GuidePanel {
   private region: string;
   private group: Species['group'] = 'mushrooms';
@@ -179,6 +179,7 @@ export class GuidePanel {
         el('dt', {}, 'Where'), el('dd', {}, s.habitat),
         el('dt', {}, 'Look for'), el('dd', {}, s.look),
         el('dt', {}, 'Confused with'), el('dd', {}, s.confused),
+        s.cooking && el('dt', {}, s.group === 'mushrooms' ? 'Cooking' : 'Eating'), s.cooking && el('dd', {}, s.cooking),
         el('dt', {}, 'Origin'), el('dd', {}, s.introduced ? 'Introduced, not native' : 'Native'),
         el('dt', {}, 'Sightings'), el('dd', {}, `${seen.toLocaleString()} in this region. `, el('a', { href: s.photos, target: '_blank', rel: 'noopener noreferrer' }, 'More photos on iNaturalist'))));
     return el('li', {}, details);

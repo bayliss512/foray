@@ -15,7 +15,7 @@ export interface Sighting { seen: number; months: number[] }
 export interface Photo { shows: string; by: string; width: number; height: number; source: string; unconfirmed?: boolean }
 export interface Species {
   id: string; group: 'mushrooms' | 'berries' | 'plants'; name: string; latin: string; use: 'eaten' | 'caution' | 'inedible' | 'poisonous' | 'deadly';
-  habitat: string; look: string; confused: string; introduced: boolean; photos: string; photo: Photo; regions: Record<string, Sighting>;
+  habitat: string; look: string; confused: string; cooking: string | null; introduced: boolean; photos: string; photo: Photo; regions: Record<string, Sighting>;
 }
 export interface Region { id: string; name: string; states: string[] }
 export interface Guide { regions: Region[]; species: Species[] }

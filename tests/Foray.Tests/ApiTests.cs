@@ -189,6 +189,7 @@ public class ApiTests(ForayApp app) : IClassFixture<ForayApp>
         foreach (var region in guide.GetProperty("regions").EnumerateArray())
             Assert.True(species.Count(s => s.GetProperty("regions").TryGetProperty(region.GetProperty("id").GetString()!, out _)) >= 8, region.ToString());
         Assert.All(species, s => Assert.NotEmpty(s.GetProperty("confused").GetString()!));
+        Assert.All(species.Where(s => s.GetProperty("group").GetString() == "mushrooms"), s => Assert.NotEmpty(s.GetProperty("cooking").GetString()!));
     }
 
     [Fact]
