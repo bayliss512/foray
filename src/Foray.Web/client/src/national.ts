@@ -41,8 +41,11 @@ const DETAILED_FROM = 11;
 const TILE = 512;
 /** Habitat is painted at the screen's own pixel density, up to double, so its edges stay as crisp as the map's own shapes. */
 const SHARP = Math.min(2, Math.max(1, Math.ceil(globalThis.devicePixelRatio ?? 1)));
-/** Habitat is drawn from zoom 10, and closer than Overture's land data goes, so edges stay crisp when zoomed in. */
-export const HABITAT_ZOOMS = [10, 15] as const;
+/**
+ * Habitat is drawn from zoom 10 down to the map's closest (18.5, so 19 with rounding). Overture's land data stops at 13,
+ * but painting its outlines afresh at each zoom keeps edges crisp where stretching a farther tile would blur them.
+ */
+export const HABITAT_ZOOMS = [10, 19] as const;
 /** Markers for the best spots are worked out at these zooms only; closer ones would only repeat them. */
 export const FIND_ZOOMS = [10, 13] as const;
 
