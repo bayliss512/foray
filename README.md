@@ -60,7 +60,7 @@ Claude suggested the four places used to check the scoring (Fontenelle Forest, Z
 - **Stays out of the way.** Click Foray, or Hide on the route, to put a route away and just look at the map. Plan brings it back, and nothing moves the map unless you ask.
 - **Plans a walk.** Choose a distance, then shape the route: pass through places, end somewhere else, or avoid an area or streets with no mapped sidewalk. Export it as GPX or share a link.
 - **Suggests where to park,** from mapped lots and residential streets that meet a trail.
-- **Keeps your pins.** Right-click, or press and hold, to save one. A cookie ties them to your browser, and an optional account carries them to other devices.
+- **Keeps your pins.** Right-click, or press and hold, to save one. A cookie ties them to your browser, and an optional account carries them to other devices. Cloudflare counts visits with its cookie-free Web Analytics, so the site needs no cookie banner.
 
 ## How it works
 
