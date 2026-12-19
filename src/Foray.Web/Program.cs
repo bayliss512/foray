@@ -38,7 +38,9 @@ else builder.Services.AddSingleton<OvertureTiles>().AddSingleton<ITiles>(s => s.
 builder.Services.AddSingleton<TileDisk>().AddSingleton<ITrimmable>(s => s.GetRequiredService<TileDisk>());
 builder.Services.AddSingleton<TileRelease>().AddHostedService(s => s.GetRequiredService<TileRelease>());
 builder.Services.AddSingleton(graph).AddSingleton(places).AddSingleton(meta);
-builder.Services.AddSingleton(new LoopFinder(graph)).AddSingleton<Describer>().AddSingleton<Planner>();
+// How long the search for a loop may run before settling for what it has. Tests raise it so a busy machine finds the same routes as a quiet one.
+var loopBudget = TimeSpan.FromSeconds(builder.Configuration.GetValue("LoopSeconds", 2.0));
+builder.Services.AddSingleton(new LoopFinder(graph) { Budget = loopBudget }).AddSingleton<Describer>().AddSingleton<Planner>();
 builder.Services.AddSingleton<IMemoryCache>(_ => new MemoryCache(new MemoryCacheOptions { SizeLimit = 2000 }));
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
 builder.Services.AddProblemDetails();

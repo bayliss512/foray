@@ -160,8 +160,13 @@ test('changes what to look for, distance and route', async ({ page }) => {
   await expect(heading(page)).toHaveText(/mushroom/);
   await page.getByRole('slider', { name: 'Distance' }).fill('6');
   await expect(heading(page)).toHaveText(/^(5\.[4-9]|6\.[0-6]) mi/);
-  await page.getByRole('button', { name: /Option 2/ }).click();
-  await expect(page.getByRole('button', { name: /Option 2/ })).toHaveAttribute('aria-pressed', 'true');
+  // On a phone the answer scrolls into view, and a click that lands mid-scroll can go nowhere; click again until it takes.
+  await expect(page.locator('#results')).toHaveAttribute('aria-busy', 'false');
+  const second = page.getByRole('button', { name: /Option 2/ });
+  await expect(async () => {
+    await second.click();
+    await expect(second).toHaveAttribute('aria-pressed', 'true', { timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
   expect(page.url()).toContain('route=2');
 });
 

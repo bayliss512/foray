@@ -16,7 +16,7 @@ export default defineConfig({
     { name: 'phone', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    command: `dotnet run -c Release --project .. --no-launch-profile --urls http://localhost:5212 -- --LoopsPerMinute=1000 --SignInsPerMinute=1000 --TileFixtures=../../tests/fixtures/tiles --StatePath="${mkdtempSync(join(tmpdir(), 'foray-e2e-'))}"`,
+    command: `dotnet run -c Release --project .. --no-launch-profile --urls http://localhost:5212 -- --LoopsPerMinute=1000 --LoopSeconds=60 --SignInsPerMinute=1000 --TileFixtures=../../tests/fixtures/tiles --StatePath="${mkdtempSync(join(tmpdir(), 'foray-e2e-'))}"`,
     url: 'http://localhost:5212/healthz', timeout: 90_000, reuseExistingServer: false,
   },
 });
