@@ -88,9 +88,11 @@ app.Use((http, next) =>
     h.XFrameOptions = "DENY";
     h["Referrer-Policy"] = "strict-origin-when-cross-origin";
     h["Permissions-Policy"] = "geolocation=(self), camera=(), microphone=()";
-    // MapLibre runs its worker from a blob and sets inline styles on map elements.
-    h.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; " +
-        $"connect-src 'self' {TileRelease.Host}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
+    // MapLibre runs its worker from a blob and sets inline styles on map elements. Cloudflare adds its cookie-free
+    // Web Analytics script to pages it serves; it loads from static.cloudflareinsights.com and reports to cloudflareinsights.com.
+    h.ContentSecurityPolicy = "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; img-src 'self' data: blob:; " +
+        "style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; " +
+        $"connect-src 'self' {TileRelease.Host} https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
     return next();
 });
 app.UseResponseCompression();

@@ -22,6 +22,18 @@ public class ApiTests(ForayApp app) : IClassFixture<ForayApp>
     }
 
     [Fact]
+    public async Task The_security_policy_lets_in_only_the_site_and_Cloudflare_analytics()
+    {
+        var csp = (await _http.GetAsync("/")).Headers.GetValues("Content-Security-Policy").Single();
+        var rules = csp.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .ToDictionary(r => r.Split(' ')[0], r => r.Split(' ')[1..]);
+        Assert.Equal(["'self'", "https://static.cloudflareinsights.com"], rules["script-src"]);
+        Assert.Contains("https://cloudflareinsights.com", rules["connect-src"]);
+        Assert.Equal(["'self'"], rules["default-src"]);
+        Assert.Equal(["'none'"], rules["frame-ancestors"]);
+    }
+
+    [Fact]
     public async Task Scenic_spots_do_not_hide_each_other()
     {
         var plan = await Post(new { lat = 41.2187, lon = -96.1655, miles = 4, mode = "scenic" }, HttpStatusCode.OK);
