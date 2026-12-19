@@ -140,9 +140,14 @@ export function buildStyle(view: View, data: Overlays): StyleSpecification {
     id: `far-${ground}`, type: 'raster', source: `habitat-${ground}`, minzoom: HABITAT_ZOOMS[0], layout: shown(ground),
     paint: { 'raster-opacity': view.fill === 'hatch' ? Math.min(1, view.strength * 1.500) : lighter(view.strength), 'raster-fade-duration': 150 },
   });
-  const farHabitatSource = (ground: Ground) => ({
-    type: 'raster', tileSize: 512, minzoom: HABITAT_ZOOMS[0], maxzoom: HABITAT_ZOOMS[1],
-    tiles: [`habitat://${ground}/{z}/{x}/{y}?color=${MODE_COLOR[theme][ground].slice(1)}&fill=${view.fill}&best=${view.bestOnly ? 1 : 0}`],
+  // The outline of the best ground is its own layer, so it can be stronger than the shading, as the lines are in Foray's own area.
+  const farHabitatEdge = (ground: Ground): LayerSpecification => ({
+    id: `far-${ground}-line`, type: 'raster', source: `habitat-${ground}-line`, minzoom: 12, layout: shown(ground),
+    paint: { 'raster-opacity': Math.min(1, view.strength + 0.15), 'raster-fade-duration': 150 },
+  });
+  const farHabitatSource = (ground: Ground, line = false) => ({
+    type: 'raster', tileSize: 512, minzoom: line ? 12 : HABITAT_ZOOMS[0], maxzoom: HABITAT_ZOOMS[1],
+    tiles: [`habitat://${ground}/{z}/{x}/{y}?color=${MODE_COLOR[theme][ground].slice(1)}&fill=${view.fill}&best=${view.bestOnly ? 1 : 0}&edge=${EDGE[theme][ground].slice(1)}${line ? '&part=edge' : ''}`],
   } as RasterSourceSpecification);
 
   const kinds = [...(on.forest ? ['forest'] : []), ...(on.camp ? ['camp'] : []), ...(on.parking ? ['parking'] : []),
@@ -165,6 +170,7 @@ export function buildStyle(view: View, data: Overlays): StyleSpecification {
       'us-base': us('base', 13), 'us-cover': { type: 'vector', tiles: ['cover://{z}/{x}/{y}'], minzoom: DETAIL_ZOOM, maxzoom: 13 }, 'us-transportation': us('transportation', FULL_ZOOM, FULL_ZOOM), 'us-divisions': us('divisions', 12),
       'us-buildings': us('buildings', 14, 14), 'us-places': us('places', 14, 14),
       'habitat-mushrooms': farHabitatSource('mushrooms'), 'habitat-berries': farHabitatSource('berries'),
+      'habitat-mushrooms-line': farHabitatSource('mushrooms', true), 'habitat-berries-line': farHabitatSource('berries', true),
       home: geo(data.home), states: geo(data.states), towns: geo(data.towns), regions: geo(data.regions),
       route: geo(data.route), others: geo(data.others), avoid: geo(data.avoid), finds: geo(data.finds),
     },
@@ -187,7 +193,7 @@ export function buildStyle(view: View, data: Overlays): StyleSpecification {
       { ...base, minzoom: FULL_LAND_ZOOM, id: 'far-landuse', type: 'fill', 'source-layer': 'land_use', filter: all(FILLED, ASHORE, ['any', among('subtype', 'park', 'protected'), among('class', 'recreation_ground', 'golf_course', 'cemetery', 'school', 'university')]),
         paint: { 'fill-opacity': 0.55, 'fill-antialias': false, 'fill-color': ['match', ['get', 'class'], 'golf_course', c.golf, 'cemetery', c.cemetery, ['school', 'university'], c.school,
           ['match', ['get', 'subtype'], 'protected', c.protected, c.park]] } },
-      farHabitat('mushrooms'), farHabitat('berries'),
+      farHabitat('mushrooms'), farHabitat('berries'), farHabitatEdge('mushrooms'), farHabitatEdge('berries'),
       { ...base, id: 'far-rivers', type: 'line', 'source-layer': 'water', filter: all(LINEAR, among('class', ...WATER)), paint: { 'line-color': c.waterLine, 'line-width': wide([[9, 0.5], [14, 1.600], [17, 4]]) } },
       { ...base, id: 'far-water', type: 'fill', 'source-layer': 'water', filter: all(FILLED, ['!', among('subtype', 'physical', 'human_made')]), paint: { 'fill-color': c.water } },
       { id: 'far-buildings', type: 'fill', source: 'us-buildings', 'source-layer': 'building', minzoom: 14, paint: { 'fill-color': c.building, 'fill-opacity': fade(14, 0, 15, 0.9) } },

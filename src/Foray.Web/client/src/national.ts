@@ -39,6 +39,8 @@ const BASE_ZOOM = 13;
 const DETAILED_FROM = 11;
 
 const TILE = 512;
+/** Habitat is painted at the screen's own pixel density, up to double, so its edges stay as crisp as the map's own shapes. */
+const SHARP = Math.min(2, Math.max(1, Math.ceil(globalThis.devicePixelRatio ?? 1)));
 /** Habitat is drawn from zoom 10, and closer than Overture's land data goes, so edges stay crisp when zoomed in. */
 export const HABITAT_ZOOMS = [10, 15] as const;
 /** Markers for the best spots are worked out at these zooms only; closer ones would only repeat them. */
@@ -59,12 +61,27 @@ export function startNational(options: { tiles: string; home: Box; onFinds(): vo
     if (z >= await coverFrom) return { data: (await cover.getZxy(z, x, y))?.data.slice(0) ?? new ArrayBuffer(0) };
     return { data: (await tile('base', z, x, y))?.slice(0) ?? new ArrayBuffer(0) };
   });
+  // Two layers ask for each habitat tile, the shading and its outline. The first asks paints both; the second gets the other.
   addProtocol('habitat', async ({ url }) => {
     const { hostname, pathname, searchParams } = new URL(url.replace('habitat://', 'https://'));
-    const [z, x, y] = pathname.slice(1).split('/').map(Number);
-    return { data: await habitat(hostname as Ground, z, x, y, searchParams) };
+    const [z, x, y] = pathname.slice(1).split('/').map(Number), edge = searchParams.get('part') === 'edge';
+    searchParams.delete('part');
+    const key = `${hostname}${pathname}?${searchParams}`;
+    let job = painted.get(key);
+    if (!job) {
+      painted.set(key, job = habitat(hostname as Ground, z, x, y, searchParams));
+      job.catch(() => painted.delete(key));
+      if (painted.size > 64) painted.delete(painted.keys().next().value!);
+    }
+    const { fill, outline } = await job;
+    // A copy, because the map hands it over to a worker and the kept one would be emptied.
+    return { data: (edge ? outline : fill).slice(0) };
   });
 }
+
+const painted = new Map<string, Promise<{ fill: ArrayBuffer; outline: ArrayBuffer }>>();
+let blank: Promise<ArrayBuffer> | undefined;
+const png = (c: OffscreenCanvas) => c.convertToBlob().then((b) => b.arrayBuffer());
 
 /** Tiles wholly inside Foray's own detailed area aren't fetched: its own map covers them. */
 function atHome(z: number, x: number, y: number): boolean {
@@ -108,10 +125,21 @@ export const eligible: Test = (p) => !marine(p) && (p.kind === 'open' || (p.subt
   || (p.subtype === 'protected' && p.class !== 'aboriginal_land' && !!p['@name']));
 export const never: Test = (p) => p.kind === 'never' || NEVER_CLASSES.has(String(p.class)) || NEVER_SUBTYPES.has(String(p.subtype));
 
+/** A tile to paint on, drawn in tile units (TILE across) whatever its real pixel size. */
 function canvas() {
-  const c = new OffscreenCanvas(TILE, TILE), g = c.getContext('2d', { willReadFrequently: true })!;
+  const c = new OffscreenCanvas(TILE * SHARP, TILE * SHARP), g = c.getContext('2d', { willReadFrequently: true })!;
+  g.setTransform(SHARP, 0, 0, SHARP, 0, 0);
   g.lineJoin = g.lineCap = 'round';
   return g;
+}
+
+/** Lay one painted tile over another, pixel for pixel, shifted by some pixels. */
+function blit(g: OffscreenCanvasRenderingContext2D, from: OffscreenCanvas, how: GlobalCompositeOperation = 'source-over', dx = 0, dy = 0) {
+  g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalCompositeOperation = how;
+  g.drawImage(from, dx, dy);
+  g.restore();
 }
 
 /** Where another tile sits relative to this one: times > 1 when it's larger and this is a part of it, < 1 when it's a part of this. */
@@ -126,7 +154,7 @@ function trace(g: OffscreenCanvasRenderingContext2D, feature: VectorTileFeature,
   }
 }
 
-async function habitat(mode: Ground, z: number, x: number, y: number, options: URLSearchParams): Promise<ArrayBuffer> {
+async function habitat(mode: Ground, z: number, x: number, y: number, options: URLSearchParams): Promise<{ fill: ArrayBuffer; outline: ArrayBuffer }> {
   // The base tiles to draw from: this one, a part of a larger one when zoomed in past them, or the detailed ones inside it.
   const bases: { z: number; x: number; y: number; at: Within }[] = [];
   if (z >= BASE_ZOOM) {
@@ -142,6 +170,7 @@ async function habitat(mode: Ground, z: number, x: number, y: number, options: U
     ...bases.map((b) => tile('base', b.z, b.x, b.y))]);
   const parts = bases.flatMap((b, i) => found[i] ? [{ layers: new VectorTile(new PbfReader(new Uint8Array(found[i]!))).layers, at: b.at }] : []);
   const out = canvas(), key = `${mode}/${z}/${x}/${y}`;
+  let outline: OffscreenCanvasRenderingContext2D | null = null;
   if (parts.length) {
     const inBase = parts[0].at;
     const owned = z >= FULL_LAND_ZOOM ? parts[0].layers.land_use : coarse && new VectorTile(new PbfReader(new Uint8Array(coarse.data))).layers.lands;
@@ -167,11 +196,8 @@ async function habitat(mode: Ground, z: number, x: number, y: number, options: U
       }
       return g.canvas;
     };
-    const cut = (g: OffscreenCanvasRenderingContext2D, how: GlobalCompositeOperation, shape: OffscreenCanvas) => {
-      g.globalCompositeOperation = how;
-      g.drawImage(shape, 0, 0);
-    };
-    const copy = (from: OffscreenCanvas) => { const g = canvas(); g.drawImage(from, 0, 0); return g; };
+    const cut = (g: OffscreenCanvasRenderingContext2D, how: GlobalCompositeOperation, shape: OffscreenCanvas) => blit(g, shape, how);
+    const copy = (from: OffscreenCanvas) => { const g = canvas(); blit(g, from); return g; };
     const of = (...kinds: string[]): Test => (p) => kinds.includes(String(p.subtype));
     const water = (...kinds: string[]): Test => (p) => kinds.includes(String(p.class));
 
@@ -186,14 +212,23 @@ async function habitat(mode: Ground, z: number, x: number, y: number, options: U
 
     // Away from water, woods are only fair for mushrooms. For berries, any wooded edge is worth marking.
     if (z <= FIND_ZOOMS[1]) finds.set(key, marks(mode === 'mushrooms' ? best : ground, mode === 'mushrooms' ? ground : null, mode, z, x, y, owned, at));
-    const color = `#${options.get('color')}`, hatched = options.get('fill') === 'hatch';
-    if (options.get('best') !== '1') { tint(ground, color, hatched); out.globalAlpha = 0.45; out.drawImage(ground.canvas, 0, 0); out.globalAlpha = 1; }
+    const color = `#${options.get('color')}`, hatched = options.get('fill') === 'hatch', edge = options.get('edge');
+    // Close up, the best ground gets a thin outline, as it does in Foray's own area: a ring just outside its edge.
+    outline = z >= 12 && edge ? canvas() : null;
+    if (outline) {
+      const w = Math.max(1, Math.round(1.2 * SHARP));
+      for (const [dx, dy] of [[-w, 0], [w, 0], [0, -w], [0, w], [-w, -w], [w, -w], [-w, w], [w, w]]) blit(outline, best.canvas, 'source-over', dx, dy);
+      blit(outline, best.canvas, 'destination-out');
+      tint(outline, `#${edge}`, false);
+    }
+    if (options.get('best') !== '1') { tint(ground, color, hatched); out.globalAlpha = 0.45; blit(out, ground.canvas); out.globalAlpha = 1; }
     tint(best, color, hatched);
-    out.drawImage(best.canvas, 0, 0);
+    blit(out, best.canvas);
     if (finds.size > 200) finds.delete(finds.keys().next().value!);
     onFinds();
   }
-  return (await out.canvas.convertToBlob()).arrayBuffer();
+  const [fill, line] = await Promise.all([png(out.canvas), outline ? png(outline.canvas) : (blank ??= png(new OffscreenCanvas(1, 1)))]);
+  return { fill, outline: line };
 }
 
 function tint(g: OffscreenCanvasRenderingContext2D, color: string, hatched: boolean) {
@@ -226,7 +261,8 @@ function marks(best: OffscreenCanvasRenderingContext2D, lesser: OffscreenCanvasR
     const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + at[1] / TILE)) / n))) * 180) / Math.PI;
     if (lon > home[0] && lon < home[2] && lat > home[1] && lat < home[3]) return;
     const probe = canvas();
-    const inside = named.find(({ shape }) => { probe.beginPath(); trace(probe, shape, within); return probe.isPointInPath(at[0], at[1], 'evenodd'); });
+    // The path is drawn in tile units, but the point to test is in the canvas's real pixels.
+    const inside = named.find(({ shape }) => { probe.beginPath(); trace(probe, shape, within); return probe.isPointInPath(at[0] * SHARP, at[1] * SHARP, 'evenodd'); });
     found.push({ kind, lon, lat, z, name: inside?.name ?? null });
   };
   /** The densest spot in a square, always on the ground itself. Closer samples find narrow strips beside streams. */
@@ -243,7 +279,10 @@ function marks(best: OffscreenCanvasRenderingContext2D, lesser: OffscreenCanvasR
     return { most, filled, spot };
   };
   const squares = (g: OffscreenCanvasRenderingContext2D, step: number) => {
-    const pixels = g.getImageData(0, 0, TILE, TILE).data;
+    // Read at one pixel per tile unit, whatever the painting's density, so markers land the same on every screen.
+    const small = new OffscreenCanvas(TILE, TILE).getContext('2d', { willReadFrequently: true })!;
+    small.drawImage(g.canvas, 0, 0, TILE, TILE);
+    const pixels = small.getImageData(0, 0, TILE, TILE).data;
     return Array.from({ length: cells * cells }, (_, i) => densest(pixels, step, i % cells, Math.floor(i / cells)));
   };
   for (const s of squares(best, 8)) if (s.most >= 20) add(s.spot);
