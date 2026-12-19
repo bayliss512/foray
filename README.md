@@ -14,7 +14,7 @@ Built on [Overture Maps](https://overturemaps.org/) data. The map, search, guide
 
 ## Why I decided to make this
 
-My boyfriend and I love hunting for morels, foraging in general, and going on walks in the woods. The hard part is always knowing where to go: which woods are worth the drive, and how to turn a few promising spots into a good walk. I wanted something that could help us enjoy any area we visit, and that other people who like being outdoors would use too.
+My partner and I love hunting for morels, foraging in general, and going on walks in the woods. The hard part is always knowing where to go: which woods are worth the drive, and how to turn a few promising spots into a good walk. I wanted something that could help us enjoy any area we visit, and that other people who like being outdoors would use too.
 
 Running-route planners already exist, and the one I tried sent me down a road with no sidewalk. A scavenging map on its own doesn't tell you how to spend an afternoon. Together they answer one question: *where should I go, and what will I find interesting on the way?*
 
@@ -38,7 +38,7 @@ I used Claude throughout, and **Claude wrote the code**. The direction, the deci
 | **The third look:** calling the second one corporate and lifeless, and asking for living artwork, softer colors, a plainer font, a sidebar that stands apart from the map, and far fewer numbers at once | The drawings (SVG, in `art.ts`), the forest palette, and folding a route down to two sentences |
 | **Routes everywhere:** deciding the planner shouldn't stop at two counties, and that park edges should stay sharp at every zoom | Building walking networks on demand from Overture's map tiles, and checking them against the prebuilt one |
 
-Claude named the four places used to check the scoring (Fontenelle Forest, Zorinsky Lake, Chalco Hills and the Keystone Trail). I'd been about to name the same ones.
+Claude suggested the four places used to check the scoring (Fontenelle Forest, Zorinsky Lake, Chalco Hills and the Keystone Trail). They were the same four I already had in mind.
 
 ### Ideas we rejected
 
