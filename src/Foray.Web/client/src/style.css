@@ -392,6 +392,8 @@ div.empty .art { width: 64px; height: 64px; }
 [data-theme='dark'] .maplibregl-ctrl-icon { filter: invert(1); }
 /* The location button turns blue once it's showing you; inverting that for the dark theme would make it orange. */
 [data-theme='dark'] :is(.maplibregl-ctrl-geolocate-active, .maplibregl-ctrl-geolocate-background) .maplibregl-ctrl-icon { filter: none; }
+/* Blocked location still looks unavailable, but stays pressable so it can say why. */
+.maplibregl-ctrl-geolocate[data-blocked] .maplibregl-ctrl-icon { opacity: .4; }
 .maplibregl-ctrl-scale { background: #fffdf5c7; }
 [data-theme='dark'] .maplibregl-ctrl-scale { background: #1e3027c7; color: var(--ink); border-color: var(--soft); }
 .maplibregl-ctrl.maplibregl-ctrl-attrib { background: var(--paper); color: var(--ink); font-size: .75rem; }

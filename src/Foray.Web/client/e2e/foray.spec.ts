@@ -189,6 +189,12 @@ test('says so when location is turned off', async ({ page }) => {
   await page.getByRole('button', { name: 'Find my location' }).click();
   await expect(page.getByText('Location is turned off for this site.')).toBeVisible();
   await expect(page.locator('.maplibregl-user-location-dot')).toHaveCount(0);
+  // Once blocked, the button looks unavailable but still says why when pressed.
+  await page.locator('#toast').evaluate((t) => { (t as HTMLElement).hidden = true; });
+  const blocked = page.getByRole('button', { name: 'Location not available' });
+  await expect(blocked).toBeEnabled();
+  await blocked.click();
+  await expect(page.getByText('Location is turned off for this site.')).toBeVisible();
 });
 
 test('a click never moves a start that is already set', async ({ page }) => {

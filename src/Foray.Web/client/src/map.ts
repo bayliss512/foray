@@ -78,6 +78,16 @@ export class MapView {
     const me = new GeolocateControl({ positionOptions: { enableHighAccuracy: true, timeout: 15_000 }, trackUserLocation: true, showAccuracyCircle: true, fitBoundsOptions: { maxZoom: 15 } });
     me.on('error', (e) => this.onLocateFail(e.code === 1));  // 1: PERMISSION_DENIED
     this.map.addControl(me, 'bottom-right');
+    // When location is blocked, MapLibre greys the button out, and a button that can't be pressed can't say why.
+    // Keep it pressable, and have a press explain instead of looking for the visitor.
+    const locate = container.querySelector<HTMLButtonElement>('.maplibregl-ctrl-geolocate');
+    if (locate) {
+      new MutationObserver(() => { if (locate.disabled) { locate.disabled = false; locate.dataset.blocked = ''; } })
+        .observe(locate, { attributes: true, attributeFilter: ['disabled'] });
+      locate.parentElement!.addEventListener('click', (e) => {
+        if (e.target instanceof Node && locate.contains(e.target) && 'blocked' in locate.dataset) { e.stopPropagation(); this.onLocateFail(true); }
+      }, true);
+    }
     // On a phone the open credits would cover the map. The (i) button still opens them.
     if (matchMedia('(max-width: 800px)').matches) container.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     const canvas = this.map.getCanvas();
