@@ -103,6 +103,7 @@ async function begin() {
     else changeTrip(() => { if (role === 'end') trip.end = p; else trip[role][i] = p; });
   };
   map.onPin = pinCard;
+  map.onLocateFail = (denied) => toast(denied ? 'Location is turned off for this site. Allow it in your browser to see where you are.' : "Couldn't find your location.");
   guide = new GuidePanel($('guide-panel'), species, { region: home ?? 'midwest', see: (r) => { if (phone.matches) closePanel(); seeRegion(r.id); } });
   $('coverage').textContent = `The map, the guide and route planning cover the whole United States. In ${meta.area}, routes use Foray's own detailed network of ${Math.round(meta.kilometers / 1.609).toLocaleString()} miles of walkable ways. Anywhere else, Foray reads the paths from Overture's map tiles the first time someone plans a walk there, which takes a few seconds.`;
   $('map').dataset.ready = 'true';

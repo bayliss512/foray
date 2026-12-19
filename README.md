@@ -54,7 +54,7 @@ Claude named the four places used to check the scoring (Fontenelle Forest, Zorin
 
 ## What it does
 
-- **Opens where you are, on a map, not a form.** It uses your device's location if you've already allowed it, then the rough area Cloudflare gives for your IP address, then the whole country. None of it is stored. A short welcome says what's in season this month, offers three ways in and shows once. The side panel stays closed until something needs it, and details stay folded until asked for (designers call this progressive disclosure).
+- **Opens where you are, on a map, not a form.** It uses your device's location if you've already allowed it, then the rough area Cloudflare gives for your IP address, then the whole country. None of it is stored. A location button beside the zoom controls shows a dot that follows you on a walk; the browser asks first, and the position never leaves the device. A short welcome says what's in season this month, offers three ways in and shows once. The side panel stays closed until something needs it, and details stay folded until asked for (designers call this progressive disclosure).
 - **Shows where to look.** Promising ground is shaded or hatched, with adjustable strength. Icons mark the best spots, woods, camps, parking, food and restrooms.
 - **Says what grows there.** 79 wild foods and poisonous look-alikes across 11 regions: mushrooms and truffles, berries and fruits, nuts and greens. Each has the months it's found, what it's mistaken for, whether it's poisonous, and how to cook or prepare it where that matters. Search finds them by name.
 - **Stays out of the way.** Click Foray, or Hide on the route, to put a route away and just look at the map. Plan brings it back, and nothing moves the map unless you ask.

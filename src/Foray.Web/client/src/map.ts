@@ -1,4 +1,4 @@
-import { AttributionControl, LngLatBounds, Map as GlMap, Marker, NavigationControl, Popup, ScaleControl, setWorkerUrl } from 'maplibre-gl';
+import { AttributionControl, GeolocateControl, LngLatBounds, Map as GlMap, Marker, NavigationControl, Popup, ScaleControl, setWorkerUrl } from 'maplibre-gl';
 import type { MapGeoJSONFeature, MapMouseEvent } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import type { Details, Meta, Pin, Plan, Point } from './api';
@@ -49,6 +49,8 @@ export class MapView {
   onDrag: (role: Role, index: number, p: Point) => void = () => {};
   onPin: (pin: Pin) => void = () => {};
   onMove: () => void = () => {};
+  /** Showing the visitor's own position failed: they said no, or the device couldn't tell. */
+  onLocateFail: (denied: boolean) => void = () => {};
   /** How many times the person has moved the map themselves. */
   moved = 0;
   /** Room taken up by panels, so that nothing important ends up underneath them. */
@@ -71,6 +73,11 @@ export class MapView {
       '<a href="https://esa-worldcover.org/" target="_blank" rel="noopener">© ESA WorldCover</a>' }), 'bottom-right');
     this.map.addControl(new ScaleControl({ unit: 'imperial' }), 'bottom-right');
     this.map.addControl(new NavigationControl({ showCompass: false }), 'bottom-right');
+    // Where the visitor is, as a dot that follows them on a walk. The browser asks only when they press it, and the
+    // position stays on the device: it's drawn here and never sent anywhere.
+    const me = new GeolocateControl({ positionOptions: { enableHighAccuracy: true, timeout: 15_000 }, trackUserLocation: true, showAccuracyCircle: true, fitBoundsOptions: { maxZoom: 15 } });
+    me.on('error', (e) => this.onLocateFail(e.code === 1));  // 1: PERMISSION_DENIED
+    this.map.addControl(me, 'bottom-right');
     // On a phone the open credits would cover the map. The (i) button still opens them.
     if (matchMedia('(max-width: 800px)').matches) container.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     const canvas = this.map.getCanvas();

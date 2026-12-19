@@ -170,6 +170,27 @@ test('changes what to look for, distance and route', async ({ page }) => {
   expect(page.url()).toContain('route=2');
 });
 
+/** The welcome shows once, over the bottom of the map on a phone. These tests are about what's under it. */
+const welcomed = (page: Page) => page.addInitScript(() => localStorage.setItem('welcomed', '1'));
+
+test('shows where the visitor is when they ask', async ({ page }) => {
+  await welcomed(page);
+  await page.context().grantPermissions(['geolocation']);
+  await page.context().setGeolocation({ latitude: 41.2187, longitude: -96.1655 });
+  await open(page);
+  await expect(page.locator('.maplibregl-user-location-dot')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Find my location' }).click();
+  await expect(page.locator('.maplibregl-user-location-dot')).toBeVisible();
+});
+
+test('says so when location is turned off', async ({ page }) => {
+  await welcomed(page);
+  await open(page);
+  await page.getByRole('button', { name: 'Find my location' }).click();
+  await expect(page.getByText('Location is turned off for this site.')).toBeVisible();
+  await expect(page.locator('.maplibregl-user-location-dot')).toHaveCount(0);
+});
+
 test('a click never moves a start that is already set', async ({ page }) => {
   await openRoute(page);
   await page.locator('#panel-close').click();
