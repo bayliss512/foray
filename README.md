@@ -69,7 +69,7 @@ Claude named the four places used to check the scoring (Fontenelle Forest, Zorin
 3. **Route.** A C# engine builds loops of the requested length, favoring high scores and avoiding repeated streets and roads with no mapped sidewalk.
 4. **Explain.** Each route says what it passes and why each spot was picked.
 
-Those two counties have a prebuilt network, made from the full data. **Everywhere else, the server builds one on demand**: the first walk planned in an area reads Overture's ready-made map tiles around the start (from a couple of megabytes for a short walk in a suburb to tens of megabytes for 10 miles downtown), joins the paths back together where the tiles cut them, and scores them by the same rules. That takes about 1 to 6 seconds, and the network is kept for nearby walks. Kept networks and downloaded tiles share a memory budget sized to the machine, a fifth of its memory by default, and are let go oldest first when the budget is full or the machine runs short. Built from tiles around three Omaha parks, it matched the prebuilt network to within about 1% on path length, path types and scores.
+Those two counties have a prebuilt network, made from the full data. **Everywhere else, the server builds one on demand**: the first walk planned in an area reads Overture's ready-made map tiles around the start (from a couple of megabytes for a short walk in a suburb to tens of megabytes for 10 miles downtown), joins the paths back together where the tiles cut them, and scores them by the same rules. That takes about 1 to 6 seconds, and the network is kept for nearby walks. Kept networks and downloaded tiles share a memory budget (200 MB on the live site; a fifth of the machine's memory if not set), and are let go oldest first when it's full or the machine runs short. Downloaded tiles are also kept on disk, so the small memory cache rarely means fetching them from Overture again. The live container is capped at 1 GB: planning walks in eight cities in a row, it peaked at about 630 MB. Built from tiles around three Omaha parks, it matched the prebuilt network to within about 1% on path length, path types and scores.
 
 The browser works out habitat shading as you pan, by the same rules, from land cover, water and public land tiles. The shading never has to be precomputed for the whole country. From zoom 11, it reads Overture's tiles one zoom deeper than it draws, because their zoomed-out tiles merge and drop small woods and streams. That costs about three times the tile downloads at those zooms, and the tiles are reused when you zoom in.
 
@@ -106,6 +106,8 @@ This shows the scoring behaves as intended. It doesn't prove anything grows ther
 
 - Overture's land cover includes simplified copies for zoomed-out maps. Counting them all made downtown Omaha look 91% forested. Using only the detailed version brought it to 0%.
 - Overture's ready-made map tiles drop most roads, and what kind of land each park is, until you zoom far in. Highways came out in pieces and most parks counted for nothing, so Foray builds its own national tiles for those zooms.
+- Those tiles also squeeze land cover into a few dozen points per tile, so fields and woods outside Omaha looked like soft blobs. Foray builds its own land cover for the whole country from the detailed data: 6 GB at zooms 10 to 13, kept on disk outside Git, built in about half an hour on 28 cores.
+- Overture lists marine sanctuaries as named protected areas, so Monterey Bay's shaded the ocean as public land. Protected areas named "Marine" are left out.
 
 ## Trade-offs and cuts
 
@@ -149,13 +151,14 @@ python download.py && python usmap.py && python build.py && python tiles.py && p
 python usdetail.py                                    # national roads and public land; reads about 10 GB
 python uslands.py                                     # sharp public land at zooms 8 to 12, into maps/ (outside Git)
 python uslands.py --small                             # the smaller copy in data/, zooms 8 to 11
+python uscover.py                                     # sharp land cover for the country into maps/: keeps 11 GB of source data and 6.5 GB of pieces in cache/, writes 6 GB
 python photos.py && python guide.py                   # the guide, checked against iNaturalist
 python evaluate.py 41.2345,-96.1234                   # score your own spots; nothing is saved
 ```
 
 Every scoring number is in [`data/weights.json`](data/weights.json), which the pipeline and the server both read.
 
-**Deployment:** Docker Compose behind a Cloudflare Tunnel on my Linux PC. Copy `deploy/.env.example` to `deploy/.env`, add the tunnel token, turn on "Add visitor location headers" in Cloudflare so the map can open near visitors, and run `docker compose up -d --build` in `deploy/`. `deploy/update.sh` pulls and rebuilds. Accounts and pins live in the `state` volume, which is the only thing to back up. Map files too large for Git, like the sharp public land, go in `maps/` beside `deploy/`, which is mounted read-only; without them the smaller copies in `data/` are used. `deploy/install-arch.sh` wraps those steps for a fresh Arch machine, but I haven't used it: Docker was already set up on mine. The image also runs on any host that takes a Dockerfile (port 8080, about 125 MB of memory to start; set `MemoryBudgetMegabytes` to cap what it keeps).
+**Deployment:** Docker Compose behind a Cloudflare Tunnel on my Linux PC. Copy `deploy/.env.example` to `deploy/.env`, add the tunnel token, turn on "Add visitor location headers" in Cloudflare so the map can open near visitors, and run `docker compose up -d --build` in `deploy/`. `deploy/update.sh` pulls and rebuilds. Accounts and pins live in the `state` volume, which is the only thing to back up; the `tiles` volume is a cache of Overture's tiles. Map files too large for Git, the sharp public land and land cover, go in `maps/` beside `deploy/`, which is mounted read-only; without them the smaller copies in `data/` and Overture's own tiles are used. They're read from disk a piece at a time as visitors need them, which is why the container fits in 1 GB of memory. `deploy/install-arch.sh` wraps those steps for a fresh Arch machine, but I haven't used it: Docker was already set up on mine. The image also runs on any host that takes a Dockerfile (port 8080, about 160 MB of memory to start; set `MemoryBudgetMegabytes` to cap what it keeps and `TileCachePath` to keep tiles on disk).
 
 | Folder | What's inside |
 |---|---|

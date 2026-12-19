@@ -128,4 +128,41 @@ public class AnywhereTests
         var set = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["MemoryBudgetMegabytes"] = "300" }).Build();
         Assert.Equal(300_000_000, new MemoryBudget(set).Total);
     }
+
+    [Fact]
+    public void The_tile_cache_keeps_tiles_on_disk_and_lets_go_of_the_least_recently_used()
+    {
+        string folder = Directory.CreateTempSubdirectory("foray-tiles-").FullName;
+        try
+        {
+            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                { ["TileCachePath"] = folder, ["TileCacheMegabytes"] = "1" }).Build();
+            var disk = new TileDisk(config, NullLogger<TileDisk>.Instance);
+            const string release = "https://tiles.example/2026-11-18.0";
+            // Random bytes don't compress, so each tile takes a little over 300 KB on disk.
+            byte[] Tile(int seed) { var b = new byte[300_000]; new Random(seed).NextBytes(b); return b; }
+            Assert.Null(disk.Read(release, "base", 13, 1, 9));
+            for (int i = 0; i < 4; i++)
+            {
+                disk.Write(release, "base", 13, 1, i, Tile(i));
+                File.SetLastWriteTimeUtc(Directory.GetFiles(folder, $"{i}.mvt.gz", SearchOption.AllDirectories)[0], DateTime.UtcNow.AddMinutes(i - 10));
+            }
+            Assert.Equal(Tile(2), disk.Read(release, "base", 13, 1, 2));
+            Assert.NotNull(disk.Read(release, "base", 13, 1, 0));  // read again, so now the most recently used
+            disk.Sweep();
+            Assert.Null(disk.Read(release, "base", 13, 1, 1));
+            Assert.NotNull(disk.Read(release, "base", 13, 1, 0));
+            Assert.True(Directory.GetFiles(folder, "*.mvt.gz", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length) <= 800_000);
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
+    public void Without_a_folder_the_tile_cache_does_nothing()
+    {
+        var disk = new TileDisk(new ConfigurationBuilder().Build(), NullLogger<TileDisk>.Instance);
+        disk.Write("https://tiles.example/r", "base", 13, 1, 1, [1, 2, 3]);
+        Assert.Null(disk.Read("https://tiles.example/r", "base", 13, 1, 1));
+        Assert.Null(disk.Folder);
+    }
 }

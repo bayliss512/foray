@@ -51,6 +51,8 @@ const among = (key: string, ...kinds: string[]) => ['in', ['get', key], ['litera
 const all = (...tests: unknown[]) => ['all', ...tests] as unknown as FilterSpecification;
 const ROUND = { 'line-cap': 'round', 'line-join': 'round' } as const;
 const FILLED = ['==', ['geometry-type'], 'Polygon'], LINEAR = ['==', ['geometry-type'], 'LineString'];
+/** Marine sanctuaries and reserves are named protected areas, but they're open water, not land to walk. */
+const ASHORE = ['!', ['in', 'marine', ['downcase', ['coalesce', ['get', 'name'], ['get', '@name'], '']]]];
 
 const WATER = ['stream', 'river', 'canal', 'drain', 'ditch'];
 /** Overture's business categories, as the kinds Foray uses. Matches pipeline/places.py. */
@@ -74,6 +76,8 @@ export function buildStyle(view: View, data: Overlays): StyleSpecification {
   const near = { source: 'omaha', minzoom: DETAIL_ZOOM }, over = { source: 'overview' };
   const base = { source: 'us-base', minzoom: DETAIL_ZOOM }, ways = { source: 'us-transportation', minzoom: FULL_ZOOM };
   const detail = { source: 'us-detail' };
+  // Land cover from Foray's sharp file when the server has it, otherwise Overture's: see national.ts.
+  const cover = { source: 'us-cover', minzoom: DETAIL_ZOOM };
 
   const coverColor = (key: string) => ['match', ['get', key], 'forest', c.forest, 'shrub', c.shrub, 'grass', c.grass, 'crop', c.crop, 'urban', c.urban,
     'wetland', c.wetland, 'mangrove', c.forest, 'moss', c.grass, 'snow', c.snow, 'glacier', c.snow, c.land] as unknown as ExpressionSpecification;
@@ -158,7 +162,7 @@ export function buildStyle(view: View, data: Overlays): StyleSpecification {
       'us-detail': { type: 'vector', url: `pmtiles://${location.origin}/map/us-detail.pmtiles` },
       'us-lands': { type: 'vector', url: `pmtiles://${location.origin}/map/us-lands.pmtiles` },
       omaha: { type: 'vector', url: `pmtiles://${location.origin}/map/omaha.pmtiles` },
-      'us-base': us('base', 13), 'us-transportation': us('transportation', FULL_ZOOM, FULL_ZOOM), 'us-divisions': us('divisions', 12),
+      'us-base': us('base', 13), 'us-cover': { type: 'vector', tiles: ['cover://{z}/{x}/{y}'], minzoom: DETAIL_ZOOM, maxzoom: 13 }, 'us-transportation': us('transportation', FULL_ZOOM, FULL_ZOOM), 'us-divisions': us('divisions', 12),
       'us-buildings': us('buildings', 14, 14), 'us-places': us('places', 14, 14),
       'habitat-mushrooms': farHabitatSource('mushrooms'), 'habitat-berries': farHabitatSource('berries'),
       home: geo(data.home), states: geo(data.states), towns: geo(data.towns), regions: geo(data.regions),
@@ -175,11 +179,12 @@ export function buildStyle(view: View, data: Overlays): StyleSpecification {
       { id: 'region-fill', type: 'fill', source: 'states', maxzoom: 7, paint: { 'fill-color': ['get', 'color'], 'fill-opacity': fade(3, 0.3, 5.500, 0.18, 7, 0) } },
 
       // Close up, outside Foray's own area
-      { ...base, id: 'far-cover', type: 'fill', 'source-layer': 'land_cover', paint: { 'fill-antialias': false, 'fill-color': coverColor('subtype') } },
+      { ...cover, id: 'far-cover', type: 'fill', 'source-layer': 'land_cover', paint: { 'fill-antialias': false, 'fill-color': coverColor('subtype') } },
+      { ...cover, id: 'far-cover-sharp', type: 'fill', 'source-layer': 'cover', paint: { 'fill-antialias': false, 'fill-color': coverColor('kind') } },
       { ...base, id: 'far-land', type: 'fill', 'source-layer': 'land', filter: all(FILLED, among('subtype', 'forest', 'shrub', 'wetland', 'glacier')), paint: { 'fill-antialias': false, 'fill-color': coverColor('subtype') } },
-      { source: 'us-lands', id: 'us-lands', type: 'fill', 'source-layer': 'lands', minzoom: 8, maxzoom: FULL_LAND_ZOOM, filter: ['==', ['get', 'kind'], 'open'],
+      { source: 'us-lands', id: 'us-lands', type: 'fill', 'source-layer': 'lands', minzoom: 8, maxzoom: FULL_LAND_ZOOM, filter: all(['==', ['get', 'kind'], 'open'], ASHORE),
         paint: { 'fill-color': c.park, 'fill-opacity': 0.55, 'fill-antialias': false } },
-      { ...base, minzoom: FULL_LAND_ZOOM, id: 'far-landuse', type: 'fill', 'source-layer': 'land_use', filter: all(FILLED, ['any', among('subtype', 'park', 'protected'), among('class', 'recreation_ground', 'golf_course', 'cemetery', 'school', 'university')]),
+      { ...base, minzoom: FULL_LAND_ZOOM, id: 'far-landuse', type: 'fill', 'source-layer': 'land_use', filter: all(FILLED, ASHORE, ['any', among('subtype', 'park', 'protected'), among('class', 'recreation_ground', 'golf_course', 'cemetery', 'school', 'university')]),
         paint: { 'fill-opacity': 0.55, 'fill-antialias': false, 'fill-color': ['match', ['get', 'class'], 'golf_course', c.golf, 'cemetery', c.cemetery, ['school', 'university'], c.school,
           ['match', ['get', 'subtype'], 'protected', c.protected, c.park]] } },
       farHabitat('mushrooms'), farHabitat('berries'),

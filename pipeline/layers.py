@@ -15,9 +15,9 @@ COUNTIES = ("Douglas County", "Sarpy County")
 DETAILED_COVER = "cartography.min_zoom = 8"
 
 # Land where foraging points may count. A protected area must have a name, so that someone can look
-# up who manages it and what the rules are.
+# up who manages it and what the rules are. Marine sanctuaries and reserves are open water, so they're left out.
 ELIGIBLE = """(subtype = 'park' AND class = 'park') OR class = 'recreation_ground'
-    OR (subtype = 'protected' AND class <> 'aboriginal_land' AND names.primary IS NOT NULL)"""
+    OR (subtype = 'protected' AND class <> 'aboriginal_land' AND names.primary IS NOT NULL AND names.primary NOT ILIKE '%marine%')"""
 # Land where they never count, even if a park polygon overlaps it.
 NEVER = """class IN ('farmland', 'farmyard', 'orchard', 'vineyard', 'cemetery', 'grave_yard', 'industrial',
     'commercial', 'retail', 'construction', 'aboriginal_land', 'landfill', 'quarry', 'religious')

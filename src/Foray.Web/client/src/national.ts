@@ -22,6 +22,13 @@ let onFinds = () => {}, onTrouble = () => {};
 const lands = new PMTiles('/map/us-lands.pmtiles'), LANDS_FROM = 8, FULL_LAND_ZOOM = 13;
 // The server has a sharper copy with more zooms when there's room for it, so the file says how far it goes.
 const landsTop = lands.getHeader().then((h) => h.maxZoom, () => 11);
+/**
+ * Foray's own land cover at full detail, as sharp as Omaha's, where the server has the file. Overture's ready-made
+ * tiles squeeze fields into soft blobs, so they only stand in where it doesn't reach: zoom 9, and everywhere if the file is missing.
+ */
+const cover = new PMTiles('/map/us-cover.pmtiles');
+// The zoom it starts at, or never when it's missing.
+const coverFrom = cover.getHeader().then((h) => h.minZoom, () => Infinity);
 /** Overture's base tiles stop at zoom 13. Closer habitat tiles draw a part of one, enlarged. */
 const BASE_ZOOM = 13;
 /**
@@ -44,6 +51,13 @@ export function startNational(options: { tiles: string; home: Box; onFinds(): vo
     const [theme, z, x, y] = url.slice('us://'.length).split('/');
     // A copy, because the map hands its tiles over to a worker and the shared one would be emptied.
     return { data: (await tile(theme, +z, +x, +y))?.slice(0) ?? new ArrayBuffer(0) };
+  });
+  // Land cover: layer 'cover' from Foray's own file, or layer 'land_cover' from Overture's where the file doesn't reach.
+  addProtocol('cover', async ({ url }) => {
+    const [z, x, y] = url.slice('cover://'.length).split('/').map(Number);
+    if (atHome(z, x, y)) return { data: new ArrayBuffer(0) };
+    if (z >= await coverFrom) return { data: (await cover.getZxy(z, x, y))?.data.slice(0) ?? new ArrayBuffer(0) };
+    return { data: (await tile('base', z, x, y))?.slice(0) ?? new ArrayBuffer(0) };
   });
   addProtocol('habitat', async ({ url }) => {
     const { hostname, pathname, searchParams } = new URL(url.replace('habitat://', 'https://'));
@@ -87,9 +101,11 @@ const NEVER_CLASSES = new Set(['farmland', 'farmyard', 'orchard', 'vineyard', 'c
 const NEVER_SUBTYPES = new Set(['golf', 'military', 'education', 'medical']);
 type Test = (p: Record<string, unknown>) => boolean;
 
-/** Where foraging points may count: mapped parks, recreation grounds and named protected areas. */
-export const eligible: Test = (p) => p.kind === 'open' || (p.subtype === 'park' && p.class === 'park') || p.class === 'recreation_ground'
-  || (p.subtype === 'protected' && p.class !== 'aboriginal_land' && !!p['@name']);
+/** Marine sanctuaries and reserves are named protected areas, but they're open water, not land to walk. */
+const marine: Test = (p) => /marine/i.test(String(p.name ?? p['@name'] ?? ''));
+/** Where foraging points may count: mapped parks, recreation grounds and named protected areas on land. */
+export const eligible: Test = (p) => !marine(p) && (p.kind === 'open' || (p.subtype === 'park' && p.class === 'park') || p.class === 'recreation_ground'
+  || (p.subtype === 'protected' && p.class !== 'aboriginal_land' && !!p['@name']));
 export const never: Test = (p) => p.kind === 'never' || NEVER_CLASSES.has(String(p.class)) || NEVER_SUBTYPES.has(String(p.subtype));
 
 function canvas() {

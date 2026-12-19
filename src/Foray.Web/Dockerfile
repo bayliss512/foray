@@ -20,10 +20,13 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=server /app ./
 COPY data/ data/
-# The only folder Foray writes to: accounts, pins and sign-in keys. Mount a volume here to keep them.
-RUN mkdir /state && chown $APP_UID /state
-ENV DataPath=/app/data StatePath=/state ASPNETCORE_HTTP_PORTS=8080
+# Foray writes to two folders. /state holds accounts, pins and sign-in keys: mount a volume here to keep them.
+# /cache holds tiles downloaded from Overture, kept so they needn't be fetched again; losing it costs nothing.
+RUN mkdir /state /cache && chown $APP_UID /state /cache
+ENV DataPath=/app/data StatePath=/state TileCachePath=/cache ASPNETCORE_HTTP_PORTS=8080
+# One garbage collector that gives memory back, instead of one per core: Foray is meant to fit in a small container.
+ENV DOTNET_gcServer=0 DOTNET_GCConserveMemory=5
 EXPOSE 8080
-VOLUME /state
+VOLUME /state /cache
 USER $APP_UID
 ENTRYPOINT ["dotnet", "Foray.Web.dll"]

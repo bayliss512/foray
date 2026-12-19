@@ -35,6 +35,7 @@ builder.Services.AddSingleton<ITrimmable>(s => s.GetRequiredService<Areas>()).Ad
 if (builder.Configuration["TileFixtures"] is { Length: > 0 } saved) builder.Services.AddSingleton<ITiles>(new SavedTiles(Path.GetFullPath(saved, builder.Environment.ContentRootPath)));
 else builder.Services.AddSingleton<OvertureTiles>().AddSingleton<ITiles>(s => s.GetRequiredService<OvertureTiles>())
     .AddSingleton<ITrimmable>(s => s.GetRequiredService<OvertureTiles>());
+builder.Services.AddSingleton<TileDisk>().AddSingleton<ITrimmable>(s => s.GetRequiredService<TileDisk>());
 builder.Services.AddSingleton<TileRelease>().AddHostedService(s => s.GetRequiredService<TileRelease>());
 builder.Services.AddSingleton(graph).AddSingleton(places).AddSingleton(meta);
 builder.Services.AddSingleton(new LoopFinder(graph)).AddSingleton<Describer>().AddSingleton<Planner>();
@@ -75,6 +76,7 @@ builder.Services.AddRateLimiter(o =>
 var app = builder.Build();
 app.Logger.LogInformation("Keeping up to {Megabytes} MB of networks and tiles", app.Services.GetRequiredService<MemoryBudget>().Total / 1_000_000);
 if (Directory.Exists(maps)) app.Logger.LogInformation("Serving larger map files from {Maps}", maps);
+if (app.Services.GetRequiredService<TileDisk>().Folder is { } tileCache) app.Logger.LogInformation("Keeping downloaded tiles in {Folder}", tileCache);
 app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.Use((http, next) =>

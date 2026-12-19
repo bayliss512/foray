@@ -647,9 +647,11 @@ public static class AreaBuilder
             }
         }
 
+        // Marine sanctuaries and reserves are named protected areas, but they're open water, not land to walk.
         private static bool Eligible(TileFeature f) =>
-            (f.Text("subtype") == "park" && f.Text("class") == "park") || f.Text("class") == "recreation_ground"
-            || (f.Text("subtype") == "protected" && f.Text("class") != "aboriginal_land" && Label(f) is not null);
+            Label(f)?.Contains("marine", StringComparison.OrdinalIgnoreCase) != true
+            && ((f.Text("subtype") == "park" && f.Text("class") == "park") || f.Text("class") == "recreation_ground"
+                || (f.Text("subtype") == "protected" && f.Text("class") != "aboriginal_land" && Label(f) is not null));
 
         private static string? Label(TileFeature f) => f.Text("@name") ?? Primary(f.Text("names"));
 

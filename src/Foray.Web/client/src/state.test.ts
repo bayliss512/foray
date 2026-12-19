@@ -91,6 +91,8 @@ describe('where foraging can count outside Omaha', () => {
     expect(eligible({ subtype: 'park', class: 'park' })).toBe(true);
     expect(eligible({ subtype: 'protected', class: 'nature_reserve', '@name': 'A preserve' })).toBe(true);
     expect(eligible({ subtype: 'protected', class: 'nature_reserve' })).toBe(false);
+    expect(eligible({ kind: 'open', name: 'Monterey Bay National Marine Sanctuary' })).toBe(false);
+    expect(eligible({ subtype: 'protected', class: 'nature_reserve', '@name': 'Point Lobos State Marine Reserve' })).toBe(false);
     expect(eligible({ subtype: 'residential', class: 'residential' })).toBe(false);
   });
   it('never includes farmland, tribal land, golf courses or cemeteries', () => {
