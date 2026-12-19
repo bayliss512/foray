@@ -2,6 +2,8 @@ using Foray.Core;
 using Foray.Core.Anywhere;
 using Foray.Core.Tiles;
 using Foray.Web;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Foray.Tests;
 
@@ -98,5 +100,32 @@ public class AnywhereTests
         var wide = Areas.KeyFor(start, 1609, [new GeoPoint(40.80, -96.7185)]);
         Assert.True(wide.Radius > small.Radius);
         Assert.True(wide.Contains(new GeoPoint(40.80, -96.7185)));
+    }
+
+    [Theory]
+    [InlineData(1, 1)]      // over budget: only the newest stays
+    [InlineData(1000, 2)]   // room for both
+    public async Task Keeps_networks_while_they_fit_the_memory_budget(int megabytes, int kept)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["MemoryBudgetMegabytes"] = $"{megabytes}" }).Build();
+        var areas = new Areas(new SavedTiles(ForayApp.Fixtures), Weights.Load(Data("weights.json")), new MemoryBudget(config), NullLogger<Areas>.Instance);
+        var start = new GeoPoint(40.7560, -96.7185);
+        var (x, y) = AreaKey.TileOf(start);
+        Assert.NotNull(await areas.For(new AreaKey(x, y, 1), default));
+        Assert.NotNull(await areas.For(new AreaKey(x + 1, y, 1), default));
+        areas.Trim(urgent: false);
+        Assert.Equal(kept, areas.Held().Count);
+        areas.Trim(urgent: true);
+        Assert.Equal(1, areas.Held().Count);
+    }
+
+    [Fact]
+    public void The_memory_budget_follows_the_machine_unless_set()
+    {
+        var none = new ConfigurationBuilder().Build();
+        long available = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        Assert.Equal(Math.Clamp(available / 5, 256_000_000, 8_000_000_000), new MemoryBudget(none).Total);
+        var set = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["MemoryBudgetMegabytes"] = "300" }).Build();
+        Assert.Equal(300_000_000, new MemoryBudget(set).Total);
     }
 }

@@ -1,16 +1,17 @@
-"""Build data/us-lands.pmtiles: the country's public land at every zoom from 8 to 11, so park edges stay sharp.
+"""Build us-lands.pmtiles: the country's public land at every zoom from 8 up, so park edges stay sharp.
 
-us-detail.pmtiles keeps one rough copy of public land at zoom 8, which the map enlarged up to zoom 13, where
-Overture's own tiles take over. That blurred park edges by up to a few hundred feet. This file keeps each zoom's
-own copy instead, simplified only as much as that zoom can show. The source land was simplified to 12 m when fetched,
-so zoom 11 in fine units shows all it has; the map enlarges it to zoom 13. That keeps the file under GitHub's
-100 MB limit. Reads the land that usdetail.py already fetched.
+us-detail.pmtiles keeps one rough copy of public land at zoom 8. This file keeps each zoom's own copy instead,
+simplified only as much as that zoom can show, and the map enlarges the last zoom until Overture's own tiles take
+over at zoom 13. Two versions:
 
-    python usdetail.py   # once, fetches cache/us-lands.parquet
-    python uslands.py
+    python uslands.py           # zooms 8-12 from land fetched at 2 m: about 160 MB, kept in maps/ outside Git
+    python uslands.py --small   # zooms 8-11 from usdetail.py's land at 12 m: under GitHub's 100 MB, in data/
+
+The server serves maps/ first and falls back to data/, so the small one is there for development and CI.
 """
 import gzip
 import os
+import sys
 import time
 
 import mapbox_vector_tile as mvt
@@ -19,15 +20,18 @@ import shapely
 from pmtiles.tile import Compression, TileType, zxy_to_tileid
 from pmtiles.writer import Writer
 
-from usdetail import CACHE, DATA, WORLD, fetch
+from usdetail import DATA, LANDS, WORLD, fetch
 
-OUT = os.path.join(DATA, "us-lands.pmtiles")
-ZOOMS = range(8, 12)
+SMALL = "--small" in sys.argv
+OUT = os.path.join(DATA if SMALL else os.path.join(DATA, "..", "maps"), "us-lands.pmtiles")
+# How finely the land is fetched, in map meters, and the zooms kept.
+ROUGH = 12 if SMALL else 2
+ZOOMS = range(8, 12 if SMALL else 13)
 EXTENT = 4096
-# The last zoom is enlarged twice, to zoom 13, so it keeps finer units.
+# The last zoom is enlarged to zoom 13, so it keeps finer units.
 LAST_EXTENT = 8192
 # Square map meters; at zoom 10 and closer, small neighborhood parks are worth showing too.
-SMALLEST = {8: 50_000, 9: 30_000, 10: 10_000, 11: 3_000}
+SMALLEST = {8: 50_000, 9: 30_000, 10: 10_000, 11: 3_000, 12: 1_500}
 
 
 def tiles_of(shapes, z, extent):
@@ -60,20 +64,21 @@ def tiles_of(shapes, z, extent):
 def main():
     began = time.time()
     say = lambda *a: print(f"[{time.time() - began:.0f}s]", *a, flush=True)
-    assert os.path.exists(os.path.join(CACHE, "us-lands.parquet")), "Run usdetail.py first."
-    land = fetch("lands", None, None, None)
+    land = fetch("lands" if SMALL else "lands-fine", *LANDS, rough=ROUGH)
     raw = shapely.make_valid(shapely.from_wkb([g for *_, g in land]))
     kind = np.array([k for k, *_ in land])
     name = [n for _, n, _ in land]
     area = shapely.area(raw)
     say(f"{len(land)} pieces of land")
 
-    with open(OUT, "wb") as f:
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    # Written beside the old file and swapped in at the end, so a running server never serves half a file.
+    with open(OUT + ".part", "wb") as f:
         writer, sizes = Writer(f), {}
         for z in ZOOMS:
             extent = LAST_EXTENT if z == ZOOMS[-1] else EXTENT
-            # Half a unit of this zoom's tiles, but never finer than the source, which was simplified at 12 m.
-            rough = max(12.0, WORLD / 2 ** z / extent / 2)
+            # Half a unit of this zoom's tiles, but never finer than the land was fetched at.
+            rough = max(float(ROUGH), WORLD / 2 ** z / extent / 2)
             big = np.flatnonzero(area > SMALLEST[z])
             shapes = shapely.make_valid(shapely.simplify(raw[big], rough))
             k = kind[big]
@@ -101,6 +106,7 @@ def main():
             min_lon_e7=e7(-180), min_lat_e7=e7(18), max_lon_e7=e7(-66), max_lat_e7=e7(72), center_zoom=8, center_lon_e7=e7(-96), center_lat_e7=e7(39)),
             dict(name="Foray US public land", attribution="© OpenStreetMap contributors, Overture Maps Foundation",
                  vector_layers=[dict(id="lands", fields={"kind": "String", "name": "String"})]))
+    os.replace(OUT + ".part", OUT)
     say(f"us-lands.pmtiles: {os.path.getsize(OUT) / 1e6:.1f} MB")
 
 

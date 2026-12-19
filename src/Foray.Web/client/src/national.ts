@@ -18,10 +18,18 @@ let home: Box = [0, 0, 0, 0], address = '';
 const finds = new Map<string, Find[]>();
 let onFinds = () => {}, onTrouble = () => {};
 
-/** Foray's own tiles of public land, used where Overture's leave out what the land is. Zooms 8 to 11; zoom 11 is enlarged. */
-const lands = new PMTiles('/map/us-lands.pmtiles'), LANDS_ZOOMS = [8, 11], FULL_LAND_ZOOM = 13;
+/** Foray's own tiles of public land, used where Overture's leave out what the land is. They start at zoom 8, and the last zoom is enlarged. */
+const lands = new PMTiles('/map/us-lands.pmtiles'), LANDS_FROM = 8, FULL_LAND_ZOOM = 13;
+// The server has a sharper copy with more zooms when there's room for it, so the file says how far it goes.
+const landsTop = lands.getHeader().then((h) => h.maxZoom, () => 11);
 /** Overture's base tiles stop at zoom 13. Closer habitat tiles draw a part of one, enlarged. */
 const BASE_ZOOM = 13;
+/**
+ * From this zoom, habitat is drawn from the four base tiles one zoom deeper, because Overture's zoomed-out tiles merge
+ * and drop small woods and streams. Zoom 12 gets the full detail of zoom 13. Going deeper still, or starting farther
+ * out, took about 100 tile downloads per pan.
+ */
+const DETAILED_FROM = 11;
 
 const TILE = 512;
 /** Habitat is drawn from zoom 10, and closer than Overture's land data goes, so edges stay crisp when zoomed in. */
@@ -67,7 +75,7 @@ function tile(theme: string, z: number, x: number, y: number): Promise<ArrayBuff
       throw error;
     });
     recent.set(key, found);
-    if (recent.size > 48) recent.delete(recent.keys().next().value!);
+    if (recent.size > 96) recent.delete(recent.keys().next().value!);
   }
   return found;
 }
@@ -90,7 +98,7 @@ function canvas() {
   return g;
 }
 
-/** A tile that covers this one, and where this one sits inside it. */
+/** Where another tile sits relative to this one: times > 1 when it's larger and this is a part of it, < 1 when it's a part of this. */
 interface Within { times: number; x: number; y: number }
 const WHOLE: Within = { times: 1, x: 0, y: 0 };
 
@@ -103,15 +111,24 @@ function trace(g: OffscreenCanvasRenderingContext2D, feature: VectorTileFeature,
 }
 
 async function habitat(mode: Ground, z: number, x: number, y: number, options: URLSearchParams): Promise<ArrayBuffer> {
-  // Where the base tile and the land tile sit relative to this one: the same tile, or a part of a larger one.
-  const bz = Math.min(z, BASE_ZOOM), btimes = 2 ** (z - bz), bx = Math.floor(x / btimes), by = Math.floor(y / btimes);
-  const lz = Math.min(Math.max(z, LANDS_ZOOMS[0]), LANDS_ZOOMS[1]), times = 2 ** (z - lz), across = Math.floor(x / times), down = Math.floor(y / times);
-  const inBase: Within = { times: btimes, x: x - bx * btimes, y: y - by * btimes };
-  const [data, coarse] = await Promise.all([tile('base', bz, bx, by), z < FULL_LAND_ZOOM && !atHome(z, x, y) ? lands.getZxy(lz, across, down) : undefined]);
+  // The base tiles to draw from: this one, a part of a larger one when zoomed in past them, or the detailed ones inside it.
+  const bases: { z: number; x: number; y: number; at: Within }[] = [];
+  if (z >= BASE_ZOOM) {
+    const times = 2 ** (z - BASE_ZOOM), bx = Math.floor(x / times), by = Math.floor(y / times);
+    bases.push({ z: BASE_ZOOM, x: bx, y: by, at: { times, x: x - bx * times, y: y - by * times } });
+  } else {
+    const n = z >= DETAILED_FROM ? 2 : 1;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++)
+      bases.push({ z: z + Math.log2(n), x: x * n + i, y: y * n + j, at: { times: 1 / n, x: -i / n, y: -j / n } });
+  }
+  const lz = Math.min(Math.max(z, LANDS_FROM), await landsTop), times = 2 ** (z - lz), across = Math.floor(x / times), down = Math.floor(y / times);
+  const [coarse, ...found] = await Promise.all([z < FULL_LAND_ZOOM && !atHome(z, x, y) ? lands.getZxy(lz, across, down) : undefined,
+    ...bases.map((b) => tile('base', b.z, b.x, b.y))]);
+  const parts = bases.flatMap((b, i) => found[i] ? [{ layers: new VectorTile(new PbfReader(new Uint8Array(found[i]!))).layers, at: b.at }] : []);
   const out = canvas(), key = `${mode}/${z}/${x}/${y}`;
-  if (data) {
-    const layers = new VectorTile(new PbfReader(new Uint8Array(data))).layers;
-    const owned = z >= FULL_LAND_ZOOM ? layers.land_use : coarse && new VectorTile(new PbfReader(new Uint8Array(coarse.data))).layers.lands;
+  if (parts.length) {
+    const inBase = parts[0].at;
+    const owned = z >= FULL_LAND_ZOOM ? parts[0].layers.land_use : coarse && new VectorTile(new PbfReader(new Uint8Array(coarse.data))).layers.lands;
     const at: Within = z >= FULL_LAND_ZOOM ? inBase : { times, x: x - across * times, y: y - down * times };
     const latitude = Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / 2 ** z)));
     const meters = (40_075_016 * Math.cos(latitude)) / 2 ** z / TILE;
@@ -120,14 +137,16 @@ async function habitat(mode: Ground, z: number, x: number, y: number, options: U
       const g = canvas();
       g.lineWidth = Math.max(0.01, (2 * grow) / meters);
       for (const [name, test] of wanted) {
-        const layer = name === 'land_use' ? owned : layers[name];
-        for (let i = 0; i < (layer?.length ?? 0); i++) {
-          const f = layer!.feature(i);
-          if (f.type === 1 || !test(f.properties)) continue;
-          g.beginPath();
-          trace(g, f, name === 'land_use' ? at : inBase);
-          if (f.type === 3) g.fill('evenodd');
-          if (grow) g.stroke();
+        const from = name === 'land_use' ? [{ layer: owned, at }] : parts.map((p) => ({ layer: p.layers[name], at: p.at }));
+        for (const { layer, at: where } of from) {
+          for (let i = 0; i < (layer?.length ?? 0); i++) {
+            const f = layer!.feature(i);
+            if (f.type === 1 || !test(f.properties)) continue;
+            g.beginPath();
+            trace(g, f, where);
+            if (f.type === 3) g.fill('evenodd');
+            if (grow) g.stroke();
+          }
         }
       }
       return g.canvas;

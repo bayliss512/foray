@@ -15,6 +15,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(o => { o.AddServerHeader = false; o.Limits.MaxRequestBodySize = 16 * 1024; });
 
 string data = FindData(builder.Configuration["DataPath"], builder.Environment.ContentRootPath);
+// Map files too large for the repository live in maps/ beside data/, and take the place of data/'s smaller copies.
+string maps = Path.GetFullPath(builder.Configuration["MapsPath"] is { Length: > 0 } m ? m : Path.Combine(data, "..", "maps"));
 var graph = Graph.Load(Path.Combine(data, "graph.bin"));
 var places = Places.Load(Path.Combine(data, "places.json"));
 var meta = JsonSerializer.Deserialize<Meta>(File.ReadAllText(Path.Combine(data, "meta.json")), JsonSerializerOptions.Web)!;
@@ -28,9 +30,11 @@ builder.Services.AddSingleton(national).AddSingleton(new ParkingFinder(graph, pl
 builder.Services.AddHttpClient();
 // Walks outside the prebuilt area are planned on networks built from Overture's tiles. Overture refuses requests that don't name their client.
 builder.Services.AddHttpClient("overture", c => { c.Timeout = TimeSpan.FromSeconds(30); c.DefaultRequestHeaders.UserAgent.ParseAdd("map-tiles/1.0"); });
-builder.Services.AddSingleton(Weights.Load(Path.Combine(data, "weights.json"))).AddSingleton<Areas>();
+builder.Services.AddSingleton(Weights.Load(Path.Combine(data, "weights.json"))).AddSingleton<MemoryBudget>().AddSingleton<Areas>();
+builder.Services.AddSingleton<ITrimmable>(s => s.GetRequiredService<Areas>()).AddHostedService<MemoryWatch>();
 if (builder.Configuration["TileFixtures"] is { Length: > 0 } saved) builder.Services.AddSingleton<ITiles>(new SavedTiles(Path.GetFullPath(saved, builder.Environment.ContentRootPath)));
-else builder.Services.AddSingleton<ITiles, OvertureTiles>();
+else builder.Services.AddSingleton<OvertureTiles>().AddSingleton<ITiles>(s => s.GetRequiredService<OvertureTiles>())
+    .AddSingleton<ITrimmable>(s => s.GetRequiredService<OvertureTiles>());
 builder.Services.AddSingleton<TileRelease>().AddHostedService(s => s.GetRequiredService<TileRelease>());
 builder.Services.AddSingleton(graph).AddSingleton(places).AddSingleton(meta);
 builder.Services.AddSingleton(new LoopFinder(graph)).AddSingleton<Describer>().AddSingleton<Planner>();
@@ -69,6 +73,8 @@ builder.Services.AddRateLimiter(o =>
 });
 
 var app = builder.Build();
+app.Logger.LogInformation("Keeping up to {Megabytes} MB of networks and tiles", app.Services.GetRequiredService<MemoryBudget>().Total / 1_000_000);
+if (Directory.Exists(maps)) app.Logger.LogInformation("Serving larger map files from {Maps}", maps);
 app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.Use((http, next) =>
@@ -99,7 +105,7 @@ app.UseStaticFiles(new StaticFileOptions
 // Static file handling answers range requests, which is how the map reads single tiles out of one file.
 app.UseStaticFiles(new StaticFileOptions
 {
-    FileProvider = new PhysicalFileProvider(data),
+    FileProvider = Directory.Exists(maps) ? new CompositeFileProvider(new PhysicalFileProvider(maps), new PhysicalFileProvider(data)) : new PhysicalFileProvider(data),
     RequestPath = "/map",
     ContentTypeProvider = new FileExtensionContentTypeProvider(new Dictionary<string, string> { [".pmtiles"] = "application/vnd.pmtiles", [".webp"] = "image/webp" }),
     OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "public, max-age=86400",

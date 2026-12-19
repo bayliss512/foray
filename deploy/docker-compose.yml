@@ -14,7 +14,8 @@ services:
     read_only: true
     tmpfs: [/tmp]
     # Accounts and pins. Everything else in the container is read-only and replaceable.
-    volumes: ["state:/state"]
+    # maps/ holds map files too large for Git, such as the sharp public land; without it the smaller copies are used.
+    volumes: ["state:/state", "../maps:/app/maps:ro"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     # Bound to this machine only: the public comes in through the tunnel, never this port.

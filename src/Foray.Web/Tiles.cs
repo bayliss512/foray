@@ -12,10 +12,17 @@ public interface ITiles
     Task<byte[]?> Fetch(string theme, int z, int x, int y, CancellationToken cancel);
 }
 
-/// <summary>Tiles from Overture's own servers, read a range at a time and kept in memory for a while.</summary>
-public sealed class OvertureTiles(IHttpClientFactory http, TileRelease release, IConfiguration config) : ITiles
+/// <summary>Tiles from Overture's own servers, read a range at a time and kept in memory, up to their share of the memory budget.</summary>
+public sealed class OvertureTiles(IHttpClientFactory http, TileRelease release, MemoryBudget budget) : ITiles, ITrimmable
 {
-    private readonly MemoryCache _tiles = new(new MemoryCacheOptions { SizeLimit = config.GetValue("TileCacheMegabytes", 400L) * 1_000_000 });
+    private readonly MemoryCache _tiles = new(new MemoryCacheOptions { SizeLimit = budget.Tiles });
+
+    /// <summary>The cache already keeps to its size; when memory is short, it drops the older half too.</summary>
+    public void Trim(bool urgent)
+    {
+        if (urgent) _tiles.Compact(0.5);
+    }
+
     private readonly ConcurrentDictionary<(string, string), PMTiles> _archives = new();
     private readonly SemaphoreSlim _downloads = new(8);
 

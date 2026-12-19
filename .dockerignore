@@ -9,3 +9,4 @@ tests
 src/Foray.Web/wwwroot
 deploy/.env
 **/state
+maps

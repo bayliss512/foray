@@ -29,11 +29,14 @@ MAX_ZOOM = 8
 EXTENT = 16384  # finer than usual, because of that enlarging
 WORLD = 40_075_016.686
 SMALLEST = 50_000  # square map meters of public land; roughly 7 acres on the ground
+# Public land, and the land inside it that's never open for foraging.
+LANDS = ("theme=base/type=land_use", f"CASE WHEN {NEVER} THEN 'never' ELSE 'open' END AS kind, names.primary AS name",
+         f"(({ELIGIBLE}) OR (({NEVER}) AND class NOT IN ('farmland', 'farmyard'))) AND ST_Dimension(geometry) = 2")
 WOODS = ("national_park", "state_park", "forest", "wilderness_area", "nature_reserve")
 
 
-def fetch(name, kind, columns, where):
-    """One query against Overture's source files, kept so that a rerun doesn't repeat it."""
+def fetch(name, kind, columns, where, rough=12):
+    """One query against Overture's source files, simplified to `rough` map meters, kept so that a rerun doesn't repeat it."""
     out = os.path.join(CACHE, f"us-{name}.parquet")
     if not os.path.exists(out):
         os.makedirs(CACHE, exist_ok=True)
@@ -41,7 +44,7 @@ def fetch(name, kind, columns, where):
         c.execute("INSTALL httpfs; LOAD httpfs; INSTALL spatial; LOAD spatial; SET s3_region='us-west-2'; SET threads=16; SET memory_limit='8GB'; SET http_retries=8")
         # One simple range per query: DuckDB skips other countries' data for these, but reads the whole world for an OR.
         for i, (west, south, east, north) in enumerate(AREAS):
-            c.execute(f"""CREATE {'TABLE t AS' if i == 0 else 'TEMP TABLE more AS'} SELECT {columns}, ST_AsWKB(ST_Simplify(ST_Transform(geometry, 'OGC:CRS84', 'EPSG:3857', always_xy := true), 12)) AS g
+            c.execute(f"""CREATE {'TABLE t AS' if i == 0 else 'TEMP TABLE more AS'} SELECT {columns}, ST_AsWKB(ST_Simplify(ST_Transform(geometry, 'OGC:CRS84', 'EPSG:3857', always_xy := true), {rough})) AS g
                 FROM read_parquet('s3://overturemaps-us-west-2/release/{RELEASE}/{kind}/*')
                 WHERE bbox.xmin > {west} AND bbox.xmin < {east} AND bbox.ymin > {south} AND bbox.ymin < {north} AND ({where})""")
             if i:
@@ -92,8 +95,7 @@ def main():
                 add(key, "roads", shapely.multilinestrings(parts), kind=kind)
 
     # The same rules as Omaha's own data: 'open' land can count for foraging, 'never' land can't, even inside a park.
-    land = fetch("lands", "theme=base/type=land_use", f"CASE WHEN {NEVER} THEN 'never' ELSE 'open' END AS kind, names.primary AS name",
-                 f"(({ELIGIBLE}) OR (({NEVER}) AND class NOT IN ('farmland', 'farmyard'))) AND ST_Dimension(geometry) = 2")
+    land = fetch("lands", *LANDS)
     shapes = shapely.from_wkb([g for *_, g in land])
     big = np.flatnonzero(shapely.area(shapes) > SMALLEST)
     land, shapes = [land[i] for i in big], shapely.simplify(shapely.make_valid(shapes[big]), 25)
