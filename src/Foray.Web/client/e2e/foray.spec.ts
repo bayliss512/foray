@@ -110,7 +110,9 @@ test('says hello once, and never gets in the way', async ({ page }) => {
   expect(box.y + box.height).toBeLessThan(600);
   await page.setViewportSize(size);
   const { x, y } = await clear(page);
-  await page.mouse.click(x, y - 100);
+  await page.mouse.click(x, y - 100);  // looking around the map doesn't lose it
+  await expect(hello).toBeVisible();
+  await hello.getByRole('button', { name: 'Close the welcome' }).click();
   await expect(hello).toBeHidden();
   await page.reload();
   await expect(page.locator('#map')).toHaveAttribute('data-ready', 'true');

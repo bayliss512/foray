@@ -134,8 +134,13 @@ function greeted() {
   $('welcome').hidden = true;
   localStorage.setItem('welcomed', '1');
 }
-// It must never be in the way: touching anything else, or Escape, puts it away.
-document.addEventListener('pointerdown', (e) => { if (!$('welcome').contains(e.target as Node)) greeted(); }, true);
+// It stays while they look around the map, so a stray tap can't lose it: its close button, Escape,
+// or using any of Foray's own controls puts it away. Panning and zooming the map don't.
+$('welcome-close').addEventListener('click', greeted);
+document.addEventListener('pointerdown', (e) => {
+  const t = e.target as Element;
+  if (!$('welcome').contains(t) && t.closest('button, a, input, select, summary, label') && !t.closest('.maplibregl-ctrl')) greeted();
+}, true);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') greeted(); });
 for (const b of document.querySelectorAll<HTMLElement>('[data-welcome]'))
   b.addEventListener('click', () => { greeted(); if (b.dataset.welcome) openPanel(b.dataset.welcome as PanelName); });
@@ -158,6 +163,7 @@ const TITLE: Record<PanelName, string> = { plan: 'Plan a route', guide: 'Field g
 let showing: PanelName | null = null;
 
 function openPanel(name: PanelName, focus = true) {
+  greeted();
   if (showing !== name) {
     showing = name;
     for (const key of Object.keys(TITLE)) $(`${key}-panel`).hidden = key !== name;

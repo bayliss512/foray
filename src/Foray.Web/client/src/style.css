@@ -339,6 +339,8 @@ div.empty .art { width: 64px; height: 64px; }
 .welcome .scene { margin-bottom: -2px; background: linear-gradient(#123024, #2a5a41); }
 .welcome .inside { display: grid; gap: .6rem; padding: 1rem 1.3rem 1.2rem; }
 .welcome h2 { font-size: 1.5rem; }
+.welcome .close { position: absolute; top: 10px; right: 10px; z-index: 1; color: var(--on-rail); background: #0f2a1f80; }
+.welcome .close:hover { background: #0f2a1f; color: var(--on-rail); }
 @media (max-height: 700px) { .welcome { max-height: calc(100dvh - 190px); overflow-y: auto; } .welcome #welcome-scene { display: none; } }
 
 /* Right-click menu */
